@@ -1,6 +1,6 @@
 # Bundle checks
 
-`python -m harness_lab validate <bundle>...` checks export bundles and writes nothing. `ingest` and `rebuild` run the same checks first and refuse a bundle with errors. The code is `src/harness_lab/bundle.py`.
+`python src/cli.py validate <bundle>...` checks export bundles and writes nothing. `ingest` and `rebuild` run the same checks first and refuse a bundle with errors. The code is `src/bundle.py`.
 
 A bundle is a directory written by the producing repo's exporter:
 
@@ -38,7 +38,7 @@ The manifest has no schema. Its layout is defined by the producer's exporter (`s
 
 | Field | Type | Used for |
 |---|---|---|
-| `schema_version` | string with an entry in the version table (`src/harness_lab/versions.py`) | An unknown version is an error that names it. |
+| `schema_version` | string with an entry in the version table (`src/versions.py`) | An unknown version is an error that names it. |
 | `task_id` | non-empty string | Every event's `task_id` must equal it. It is also the store key of the bundle. |
 | `event_count` | integer ≥ 0 | Must equal the number of lines in `events.jsonl`. |
 | `events_by_type` | object of event name → integer ≥ 0 | Must equal the count of each `event` value in `events.jsonl`. |

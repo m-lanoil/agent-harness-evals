@@ -3,8 +3,8 @@ import json
 
 import pytest
 
-from harness_lab import versions
-from harness_lab.bundle import event_problems
+import versions
+from bundle import event_problems
 
 
 def test_table_holds_only_0_1():

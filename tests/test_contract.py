@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from harness_lab.bundle import event_problems
+from bundle import event_problems
 
 CONTRACTS = Path(__file__).resolve().parent.parent / "contracts"
 PINNED_SCHEMA_SHA256 = "d440495642f3d6227e0aaf568d5b704b7446f692ad4675a8d40f4a3fb3e30956"

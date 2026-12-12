@@ -3,8 +3,8 @@ import json
 
 import pytest
 
-from harness_lab import cli
-from harness_lab.bundle import check_bundle
+import cli
+from bundle import check_bundle
 
 REPORT = ("output/example/report.md", "a1" * 32)
 REPORT_AFTER = ("output/example/report.md", "3f" * 32)

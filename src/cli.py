@@ -1,9 +1,9 @@
 """Command line: validate, ingest, rebuild and report.
 
-  python -m harness_lab validate <bundle>...
-  python -m harness_lab ingest <bundle>... [--db <file>]
-  python -m harness_lab rebuild <bundles_dir> [--db <file>]
-  python -m harness_lab report [--db <file>] [--task <task_id>] [--out <file>]
+  python src/cli.py validate <bundle>...
+  python src/cli.py ingest <bundle>... [--db <file>]
+  python src/cli.py rebuild <bundles_dir> [--db <file>]
+  python src/cli.py report [--db <file>] [--task <task_id>] [--out <file>]
 
 Exit codes: 0 clean or warnings only; 1 a check failed or a bundle was refused;
 2 bad invocation (including a --db file that is not a harness-lab store, no store file
@@ -13,7 +13,9 @@ import argparse
 import sys
 from pathlib import Path
 
-from harness_lab import bundle, report, store
+import bundle
+import report
+import store
 
 
 def build_parser():
@@ -172,3 +174,7 @@ def run_report(args):
 def main(argv=None):
     args = build_parser().parse_args(argv)
     return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

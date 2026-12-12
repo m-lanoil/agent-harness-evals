@@ -9,7 +9,9 @@ float used adds up exactly in binary, so the totals can be compared with ==.
 import json
 from pathlib import Path
 
-from harness_lab import cli, report, store
+import cli
+import report
+import store
 
 TASK = "report-task"
 VALID = Path(__file__).resolve().parent.parent / "contracts" / "fixtures" / "valid"

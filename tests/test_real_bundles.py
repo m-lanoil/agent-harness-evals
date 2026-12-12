@@ -4,8 +4,10 @@ import os
 
 import pytest
 
-from harness_lab import cli, report, store
-from harness_lab.bundle import check_bundle
+import cli
+import report
+import store
+from bundle import check_bundle
 
 BUNDLES_ENV = "HARNESS_LAB_BUNDLES_DIR"
 BUNDLES_DIR = os.environ.get(BUNDLES_ENV)

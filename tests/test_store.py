@@ -2,7 +2,8 @@
 import json
 from pathlib import Path
 
-from harness_lab import cli, store
+import cli
+import store
 
 CLEAN_COUNTS = {"meta": 1, "bundles": 1, "events": 9, "artifacts": 3, "refs": 5, "hop_workers": 1}
 

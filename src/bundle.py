@@ -7,7 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from harness_lab.versions import UnknownSchemaVersion, validator_for
+from versions import UnknownSchemaVersion, validator_for
 
 MANIFEST = "manifest.json"
 EVENTS = "events.jsonl"

@@ -13,7 +13,7 @@ This guide is for a script, or a Claude session, that reads the harness-lab stor
 
 ## Opening the store
 
-The default store is `data/harness_lab.sqlite` under the repo root. If it is missing, build it with `uv run python -m harness_lab rebuild <bundles_dir>`.
+The default store is `data/harness_lab.sqlite` under the repo root. If it is missing, build it with `uv run python src/cli.py rebuild <bundles_dir>`.
 
 **From a script or a session, read-only.** Opening with `mode=ro` makes any write fail:
 
@@ -34,7 +34,7 @@ The same thing as one shell command from the repo root:
 uv run python -c "import sqlite3; con = sqlite3.connect('file:data/harness_lab.sqlite?mode=ro', uri=True); print(con.execute('SELECT event, COUNT(*) FROM events GROUP BY event').fetchall())"
 ```
 
-**Through the package.** `harness_lab.store.Store(path).query(sql, parameters)` returns a list of dicts. `Store` creates an empty store when the file is missing, and opens it for writing, so check that the file exists first, and use the read-only form above when you only read. The report reads through `Store.report_inputs()`.
+**Through the code.** With `src/` on the path, `store.Store(path).query(sql, parameters)` (from `src/store.py`) returns a list of dicts. `Store` creates an empty store when the file is missing, and opens it for writing, so check that the file exists first, and use the read-only form above when you only read. The report reads through `Store.report_inputs()`.
 
 Always pass values as `?` parameters; never paste them into the SQL text.
 
@@ -57,12 +57,12 @@ Floating-point sums such as cost can differ from a hand sum in the last digits. 
 
 ## The report's figures in SQL
 
-These queries are `FIGURE_QUERIES` in `src/harness_lab/store.py`. `tests/test_report.py` checks that they give the same figures as the report, and `tests/test_real_bundles.py` checks them against the known totals of the real bundles. The `task_*` queries take one parameter, a `task_id`.
+These queries are `FIGURE_QUERIES` in `src/store.py`. `tests/test_report.py` checks that they give the same figures as the report, and `tests/test_real_bundles.py` checks them against the known totals of the real bundles. The `task_*` queries take one parameter, a `task_id`.
 
 To run one from Python:
 
 ```python
-from harness_lab import store
+import store  # run with src/ on the path, e.g. PYTHONPATH=src
 with store.Store("data/harness_lab.sqlite") as opened:
     rows = opened.query(store.FIGURE_QUERIES["task_hop_run_totals"], ("example-task",))
 ```

@@ -2,7 +2,7 @@
 
 One SQLite file, `data/harness_lab.sqlite` by default (`--db` to change it). It is ignored by git.
 
-The store is **derived data**. `python -m harness_lab rebuild <bundles_dir>` deletes it and loads it again from the bundles, so never edit it by hand and never treat it as the only copy of anything. All database access is in `src/harness_lab/store.py`. To query it from a script, use `Store(path).query(sql, parameters)`, which returns a list of dicts, or open the file with any SQLite client, read-only.
+The store is **derived data**. `python src/cli.py rebuild <bundles_dir>` deletes it and loads it again from the bundles, so never edit it by hand and never treat it as the only copy of anything. All database access is in `src/store.py`. To query it from a script, use `Store(path).query(sql, parameters)`, which returns a list of dicts, or open the file with any SQLite client, read-only.
 
 Every event is keyed by its `event_id`. Cite `event_id`s, not line numbers or row ids: line numbers are positions within one export, and an `event_id` holds across exports and rebuilds.
 
@@ -76,7 +76,7 @@ A hop with two briefs has two rows, so a join on (`task_id`, `hop`) returns both
 
 ## Example queries
 
-These are `EXAMPLE_QUERIES` in `src/harness_lab/store.py`, and a test runs them.
+These are `EXAMPLE_QUERIES` in `src/store.py`, and a test runs them.
 
 **Events of one hop, in export order** (parameters: task_id, hop):
 

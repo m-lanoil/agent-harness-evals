@@ -5,7 +5,7 @@ worker of a hop is the worker named in that hop's brief (the hop_workers table).
 value is unknown, not zero: totals add only the known values and say how many they cover.
 Every figure is printed next to the event_ids it was computed from.
 """
-from harness_lab import store
+import store
 
 METRICS = (
     ("cost_usd", "Cost (USD)", "sum"),
