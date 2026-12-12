@@ -1,0 +1,14 @@
+[project]
+name = "harness-lab"
+version = "0.1.0"
+description = "Reads trace export bundles, checks them and loads them into an SQLite store."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "jsonschema",
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+]

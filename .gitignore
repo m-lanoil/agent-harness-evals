@@ -1,0 +1,11 @@
+# The store is rebuilt from the bundles; never commit it.
+data/
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/

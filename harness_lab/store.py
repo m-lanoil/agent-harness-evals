@@ -1,0 +1,290 @@
+"""All database access. Switching to another engine changes only this module.
+
+The tables are described in docs/STORE_SCHEMA.md. The store is derived data: it can be
+deleted and rebuilt from the bundles at any time.
+"""
+import json
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+
+DEFAULT_DB = Path("data") / "harness_lab.sqlite"
+STORE_FORMAT = "1"
+
+TABLES = {
+    "meta": """
+        CREATE TABLE meta (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )""",
+    "bundles": """
+        CREATE TABLE bundles (
+            task_id TEXT PRIMARY KEY,
+            bundle_format INTEGER,
+            schema_version TEXT NOT NULL,
+            topic TEXT,
+            exported_at TEXT,
+            harness_commit TEXT,
+            harness_dirty INTEGER,
+            event_count INTEGER NOT NULL,
+            events_by_type TEXT NOT NULL,
+            manifest TEXT NOT NULL,
+            manifest_sha256 TEXT NOT NULL,
+            bundle_dir TEXT NOT NULL,
+            ingested_at TEXT NOT NULL
+        )""",
+    "events": """
+        CREATE TABLE events (
+            event_id TEXT PRIMARY KEY,
+            task_id TEXT NOT NULL,
+            line INTEGER NOT NULL,
+            schema_version TEXT NOT NULL,
+            event TEXT NOT NULL,
+            hop INTEGER,
+            ts TEXT NOT NULL,
+            harness_commit TEXT NOT NULL,
+            harness_dirty INTEGER NOT NULL,
+            mode TEXT NOT NULL,
+            source TEXT NOT NULL,
+            fidelity TEXT NOT NULL,
+            data TEXT NOT NULL
+        )""",
+    "artifacts": """
+        CREATE TABLE artifacts (
+            sha256 TEXT PRIMARY KEY,
+            text TEXT NOT NULL,
+            size_bytes INTEGER NOT NULL
+        )""",
+    "refs": """
+        CREATE TABLE refs (
+            event_id TEXT NOT NULL,
+            field TEXT NOT NULL,
+            path TEXT NOT NULL,
+            sha256 TEXT NOT NULL,
+            status TEXT NOT NULL,
+            artifact_sha256 TEXT,
+            PRIMARY KEY (event_id, field)
+        )""",
+    "hop_workers": """
+        CREATE TABLE hop_workers (
+            brief_event_id TEXT PRIMARY KEY,
+            task_id TEXT NOT NULL,
+            hop INTEGER,
+            worker TEXT NOT NULL
+        )""",
+}
+
+EXAMPLE_QUERIES = {
+    "events_of_hop": (
+        "SELECT line, event_id, event, fidelity, ts FROM events "
+        "WHERE task_id = ? AND hop = ? ORDER BY line"
+    ),
+    "gates_of_task": (
+        "SELECT line, event_id, hop, ts, data FROM events "
+        "WHERE task_id = ? AND event = 'gate' ORDER BY line"
+    ),
+}
+
+
+class StoreError(Exception):
+    """The store cannot be used: the file is not a harness-lab store, or has another format."""
+
+
+class StoreConflict(Exception):
+    """A bundle disagrees with what the store already holds."""
+
+
+def canonical(value):
+    """value as JSON with sorted keys and no spaces, so equal values give equal text."""
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def scalar(value):
+    """value as something SQLite stores natively; objects and lists become canonical JSON."""
+    if isinstance(value, bool):
+        return int(value)
+    if value is None or isinstance(value, (str, int, float)):
+        return value
+    return canonical(value)
+
+
+def utc_now_text():
+    now = datetime.now(timezone.utc)
+    return (f"{now.year:04d}-{now.month:02d}-{now.day:02d}"
+            f"T{now.hour:02d}:{now.minute:02d}:{now.second:02d}Z")
+
+
+def is_store(path):
+    """Whether the existing file at path is a harness-lab store."""
+    con = None
+    try:
+        con = sqlite3.connect(path, autocommit=False)
+        if con.execute("SELECT name FROM sqlite_master WHERE name = 'meta'").fetchone() is None:
+            return False
+        return con.execute("SELECT value FROM meta WHERE key = 'store_format'").fetchone() is not None
+    except sqlite3.Error:
+        return False
+    finally:
+        if con is not None:
+            con.close()
+
+
+def delete_store(path):
+    """Delete the store file at path; True if one was deleted.
+
+    Raise StoreError, deleting nothing, if something at path is not a harness-lab store."""
+    path = Path(path)
+    if not path.exists():
+        return False
+    if not path.is_file() or not is_store(path):
+        raise StoreError(f"{path} is not a harness-lab store; not deleted")
+    path.unlink()
+    return True
+
+
+class Store:
+    """An open store. Use as a context manager, or call close()."""
+
+    def __init__(self, path=DEFAULT_DB):
+        self.path = Path(path)
+        if self.path.exists() and not (self.path.is_file() and is_store(self.path)):
+            raise StoreError(f"{self.path} exists and is not a harness-lab store")
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._con = sqlite3.connect(self.path, autocommit=False)
+        self._con.row_factory = sqlite3.Row
+        try:
+            self._prepare()
+        except Exception:
+            self._con.close()
+            raise
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+        return False
+
+    def close(self):
+        self._con.close()
+
+    def _prepare(self):
+        existing = {row["name"] for row in self._con.execute("SELECT name FROM sqlite_master")}
+        for name, sql in TABLES.items():
+            if name not in existing:
+                self._con.execute(sql)
+        row = self._con.execute("SELECT value FROM meta WHERE key = 'store_format'").fetchone()
+        if row is None:
+            self._con.execute("INSERT INTO meta (key, value) VALUES (?, ?)", ("store_format", STORE_FORMAT))
+        elif row["value"] != STORE_FORMAT:
+            raise StoreError(f"{self.path} has store format {row['value']}, this code uses "
+                             f"{STORE_FORMAT}; run rebuild")
+        self._con.commit()
+
+    def _put(self, table, keys, row, conflict):
+        """Insert row, or check that the row already stored under its keys is the same.
+
+        Returns 1 if inserted, 0 if already present; raises StoreConflict if different."""
+        columns = list(row)
+        where = " AND ".join(f"{key} = ?" for key in keys)
+        found = self._con.execute(
+            f"SELECT {', '.join(columns)} FROM {table} WHERE {where}", [row[key] for key in keys]
+        ).fetchone()
+        values = tuple(row[column] for column in columns)
+        if found is None:
+            self._con.execute(
+                f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join('?' for _ in columns)})",
+                values,
+            )
+            return 1
+        if tuple(found) != values:
+            raise StoreConflict(conflict)
+        return 0
+
+    def ingest(self, check):
+        """Add a bundle that passed its checks. Returns {"events", "artifacts", "refs"}: rows added.
+
+        Ingesting the same bundle again adds and changes nothing. Raise StoreConflict, and
+        roll back the whole bundle, if the task is stored from another manifest.json or an
+        event_id is stored with different content."""
+        task_id = check.task_id
+        manifest = check.manifest
+        added = {"events": 0, "artifacts": 0, "refs": 0}
+        with self._con:
+            stored = self._con.execute(
+                "SELECT manifest_sha256 FROM bundles WHERE task_id = ?", (task_id,)
+            ).fetchone()
+            if stored is not None and stored["manifest_sha256"] != check.manifest_sha256:
+                raise StoreConflict(f"task {task_id} is already in the store from a different "
+                                    f"manifest.json; run rebuild to replace it")
+            for number, event in check.events:
+                added["events"] += self._put("events", ("event_id",), {
+                    "event_id": event["event_id"],
+                    "task_id": event["task_id"],
+                    "line": number,
+                    "schema_version": event["schema_version"],
+                    "event": event["event"],
+                    "hop": event["hop"],
+                    "ts": event["ts"],
+                    "harness_commit": event["harness_commit"],
+                    "harness_dirty": int(event["harness_dirty"]),
+                    "mode": event["mode"],
+                    "source": event["source"],
+                    "fidelity": event["fidelity"],
+                    "data": canonical(event["data"]),
+                }, f"event_id {event['event_id']} is already in the store with different content")
+            for name, text in sorted(check.texts.items()):
+                added["artifacts"] += self._put("artifacts", ("sha256",), {
+                    "sha256": name,
+                    "text": text,
+                    "size_bytes": len(text.encode("utf-8")),
+                }, f"artifact {name} is already in the store with different text")
+            for ref in check.refs:
+                added["refs"] += self._put("refs", ("event_id", "field"), {
+                    "event_id": ref.event_id,
+                    "field": ref.field,
+                    "path": ref.path,
+                    "sha256": ref.sha256,
+                    "status": ref.status,
+                    "artifact_sha256": ref.artifact,
+                }, f"{ref.field} of event_id {ref.event_id} is already in the store with a different value")
+            for _, event in check.events:
+                if event["event"] == "brief":
+                    self._put("hop_workers", ("brief_event_id",), {
+                        "brief_event_id": event["event_id"],
+                        "task_id": event["task_id"],
+                        "hop": event["hop"],
+                        "worker": event["data"]["worker"],
+                    }, f"brief {event['event_id']} is already in the store with a different worker")
+            if stored is None:
+                self._con.execute(
+                    "INSERT INTO bundles (task_id, bundle_format, schema_version, topic, exported_at, "
+                    "harness_commit, harness_dirty, event_count, events_by_type, manifest, "
+                    "manifest_sha256, bundle_dir, ingested_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        task_id,
+                        scalar(manifest.get("bundle_format")),
+                        manifest["schema_version"],
+                        scalar(manifest.get("topic")),
+                        scalar(manifest.get("exported_at")),
+                        scalar(manifest.get("harness_commit")),
+                        scalar(manifest.get("harness_dirty")),
+                        manifest["event_count"],
+                        canonical(manifest["events_by_type"]),
+                        canonical(manifest),
+                        check.manifest_sha256,
+                        check.path.name,
+                        utc_now_text(),
+                    ),
+                )
+        return added
+
+    def query(self, sql, parameters=()):
+        """Rows of a read query as dicts."""
+        return [dict(zip(row.keys(), row)) for row in self._con.execute(sql, parameters)]
+
+    def counts(self):
+        """{table: row count} for every table."""
+        return {name: self._con.execute(f"SELECT COUNT(*) AS n FROM {name}").fetchone()["n"]
+                for name in TABLES}

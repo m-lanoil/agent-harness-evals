@@ -1,0 +1,121 @@
+# Store schema
+
+One SQLite file, `data/harness_lab.sqlite` by default (`--db` to change it). It is ignored by git.
+
+The store is **derived data**. `python -m harness_lab rebuild <bundles_dir>` deletes it and loads it again from the bundles, so never edit it by hand and never treat it as the only copy of anything. All database access is in `harness_lab/store.py`. To query it from a script, use `Store(path).query(sql, parameters)`, which returns a list of dicts, or open the file with any SQLite client, read-only.
+
+Every event is keyed by its `event_id`. Cite `event_id`s, not line numbers or row ids: line numbers are positions within one export, and an `event_id` holds across exports and rebuilds.
+
+## Tables
+
+### `meta`
+| Column | Type | Meaning |
+|---|---|---|
+| `key` | TEXT PK | `store_format` |
+| `value` | TEXT | `1`. A store with another format is refused; run `rebuild`. |
+
+### `bundles`: one row per ingested bundle
+| Column | Type | Meaning |
+|---|---|---|
+| `task_id` | TEXT PK | The manifest's `task_id`. |
+| `bundle_format` | INTEGER | Manifest `bundle_format` (not checked). |
+| `schema_version` | TEXT | Manifest `schema_version`. |
+| `topic` | TEXT | Manifest `topic`. |
+| `exported_at` | TEXT | Manifest `exported_at` (UTC, ISO 8601). |
+| `harness_commit` | TEXT | Manifest `harness_commit`: the producing repo's commit at export. |
+| `harness_dirty` | INTEGER | Manifest `harness_dirty`, 0/1. |
+| `event_count` | INTEGER | Manifest `event_count`. |
+| `events_by_type` | TEXT (JSON) | Manifest `events_by_type`. |
+| `manifest` | TEXT (JSON) | The whole manifest (sorted keys), including `sources`, `denylist`, `cross_check`. |
+| `manifest_sha256` | TEXT | sha256 of `manifest.json`'s bytes. A later ingest of the same task must match it. |
+| `bundle_dir` | TEXT | Name of the bundle folder (not its full path). |
+| `ingested_at` | TEXT | UTC time of the first ingest, `YYYY-MM-DDTHH:MM:SSZ`. A repeat ingest does not change it. |
+
+### `events`: one row per event
+| Column | Type | Meaning |
+|---|---|---|
+| `event_id` | TEXT PK | The event's id. |
+| `task_id` | TEXT | Joins to `bundles.task_id`. |
+| `line` | INTEGER | 1-based line in `events.jsonl` (export order). |
+| `schema_version` | TEXT | The event's `schema_version`. |
+| `event` | TEXT | `task_opened`, `brief`, `hop_run`, `hop_result`, `gate`, `correction`, `rule_change`, `outcome`, `archived` (v0.1). |
+| `hop` | INTEGER | Hop number, NULL for task-level events. |
+| `ts` | TEXT | Event time as written (UTC; `Z` or `+00:00`; fractional seconds possible). Compare as times, not text, when precision differs. |
+| `harness_commit`, `harness_dirty` | TEXT, INTEGER | Event header values (`harness_dirty` 0/1). |
+| `mode`, `source`, `fidelity` | TEXT | Event header values. `fidelity` is `recorded` or `reconstructed`. |
+| `data` | TEXT (JSON) | The event's `data` object, sorted keys, no spaces. Field meanings are in `contracts/trace.v0.1.schema.json`. |
+
+### `artifacts`: one row per exported artifact
+| Column | Type | Meaning |
+|---|---|---|
+| `sha256` | TEXT PK | sha256 of the cleaned artifact bytes (the bundle file name). |
+| `text` | TEXT | The cleaned text. |
+| `size_bytes` | INTEGER | UTF-8 size of `text`. |
+
+### `refs`: one row per non-null `*_ref` of an event
+| Column | Type | Meaning |
+|---|---|---|
+| `event_id` | TEXT | Joins to `events.event_id`. |
+| `field` | TEXT | The ref field, e.g. `brief_ref`, `deliverable_ref`, `before_ref`. |
+| `path` | TEXT | The ref's path (repo-relative or `<redacted-path>`). |
+| `sha256` | TEXT | The ref's sha256 (the original file, before cleaning). |
+| `status` | TEXT | Manifest status: `exported`, `missing`, `changed` or `not_text`. |
+| `artifact_sha256` | TEXT | Joins to `artifacts.sha256` when `exported`, else NULL. |
+
+Primary key (`event_id`, `field`).
+
+### `hop_workers`: the worker of each brief, for per-worker joins
+| Column | Type | Meaning |
+|---|---|---|
+| `brief_event_id` | TEXT PK | The `brief` event. |
+| `task_id` | TEXT | Its task. |
+| `hop` | INTEGER | Its hop. |
+| `worker` | TEXT | `data.worker` of the brief. |
+
+A hop with two briefs has two rows, so a join on (`task_id`, `hop`) returns both.
+
+## Example queries
+
+These are `EXAMPLE_QUERIES` in `harness_lab/store.py`, and a test runs them.
+
+**Events of one hop, in export order** (parameters: task_id, hop):
+
+```sql
+SELECT line, event_id, event, fidelity, ts FROM events
+WHERE task_id = ? AND hop = ? ORDER BY line
+```
+
+Task-level events have `hop IS NULL`. `hop = ?` with a NULL parameter matches nothing.
+
+**Gates of one task** (parameter: task_id):
+
+```sql
+SELECT line, event_id, hop, ts, data FROM events
+WHERE task_id = ? AND event = 'gate' ORDER BY line
+```
+
+`data` is JSON text: `{"decision": ..., "gate": ..., "note": ...}`. Parse it with `json.loads` in Python.
+
+**Worker of each hop_run** (one join):
+
+```sql
+SELECT e.event_id, e.hop, w.worker FROM events e
+JOIN hop_workers w ON w.task_id = e.task_id AND w.hop = e.hop
+WHERE e.event = 'hop_run'
+```
+
+**Artifact text behind each ref of one event** (parameter: event_id):
+
+```sql
+SELECT r.field, r.path, r.status, a.text FROM refs r
+LEFT JOIN artifacts a ON a.sha256 = r.artifact_sha256
+WHERE r.event_id = ?
+```
+
+## Ingest rules
+- A bundle with any check error is refused (see `docs/BUNDLE_CHECKS.md`).
+- A bundle is written in one transaction. A conflict rolls the whole bundle back.
+- Ingesting the same bundle again inserts and changes nothing.
+- An `event_id` already stored with different content (any column, including `line`) is an error that names the id.
+- A `task_id` already stored from a different `manifest.json` is refused. A re-export replaces a bundle, so run `rebuild`.
+- `rebuild` skips hidden folders and any folder whose name is not its manifest's `task_id`, such as the exporter's `<task_id>.replaced-<time>` copies. It refuses to delete a `--db` file that is not a harness-lab store. With no bundle in the directory it stops before touching the store.

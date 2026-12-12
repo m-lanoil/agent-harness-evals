@@ -1,0 +1,40 @@
+"""Version dispatch: one table from schema_version to schema file."""
+import json
+
+import pytest
+
+from harness_lab import versions
+from harness_lab.bundle import event_problems
+
+
+def test_table_holds_only_0_1():
+    assert versions.SCHEMA_FILES == {"0.1": "trace.v0.1.schema.json"}
+
+
+def test_known_version_gives_a_validator(events):
+    validator = versions.validator_for("0.1")
+    assert validator.is_valid(events[0])
+
+
+@pytest.mark.parametrize("version", ["0.2", "1.0", None, 1])
+def test_unknown_version_is_an_error_naming_it(version):
+    with pytest.raises(versions.UnknownSchemaVersion) as raised:
+        versions.validator_for(version)
+    assert repr(version) in str(raised.value)
+
+
+def test_event_with_unknown_version_names_it(events):
+    events[0]["schema_version"] = "0.2"
+    assert event_problems(events[0]) == ["unknown schema_version '0.2' (known: 0.1)"]
+
+
+def test_a_new_version_needs_only_a_table_entry_and_a_schema_file(tmp_path, events):
+    schema = json.loads((versions.CONTRACTS_DIR / "trace.v0.1.schema.json").read_text(encoding="utf-8"))
+    schema["properties"]["schema_version"] = {"const": "9.9"}
+    (tmp_path / "trace.v9.9.schema.json").write_text(json.dumps(schema), encoding="utf-8")
+    table = {**versions.SCHEMA_FILES, "9.9": "trace.v9.9.schema.json"}
+
+    event = events[0]
+    event["schema_version"] = "9.9"
+    assert versions.validator_for("9.9", table=table, contracts_dir=tmp_path).is_valid(event)
+    assert not versions.validator_for("0.1", table=table).is_valid(event)

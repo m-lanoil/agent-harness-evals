@@ -1,0 +1,135 @@
+"""Synthetic bundles for the tests, built from the pinned valid fixture.
+
+No text from a real bundle is used: events come from
+contracts/fixtures/valid/one_of_each_event.jsonl and artifact texts are generated here.
+"""
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parent.parent
+FIXTURES = REPO / "contracts" / "fixtures"
+TASK_ID = "example-task"
+
+
+def fixture_events():
+    """Fresh copies of the 9 events of one_of_each_event.jsonl, in file order:
+    task_opened, brief, hop_run, hop_result, gate, correction, rule_change, outcome, archived."""
+    text = (FIXTURES / "valid" / "one_of_each_event.jsonl").read_text(encoding="utf-8")
+    return [json.loads(line) for line in text.split("\n") if line.strip()]
+
+
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def write_bundle(folder, events, statuses=None, manifest_changes=None, lines=None):
+    """Write a bundle the way the exporter lays it out and return its folder.
+
+    statuses: {(path, sha256): status} for refs that are not exported.
+    manifest_changes: manifest keys to set after the manifest is computed.
+    lines: raw events.jsonl lines to write instead of the events (the manifest still
+    describes events)."""
+    statuses = statuses or {}
+    folder.mkdir(parents=True)
+    (folder / "artifacts").mkdir()
+    artifacts, seen = [], set()
+    for event in events:
+        for field, value in sorted(event["data"].items()):
+            if not field.endswith("_ref") or not isinstance(value, dict):
+                continue
+            key = (value["path"], value["sha256"])
+            if key in seen:
+                continue
+            seen.add(key)
+            status = statuses.get(key, "exported")
+            entry = {"path": key[0], "sha256": key[1], "status": status, "artifact": None}
+            if status == "exported":
+                data = f"Synthetic artifact for {key[0]} at {key[1][:8]}.\n".encode("utf-8")
+                name = sha256(data)
+                (folder / "artifacts" / name).write_bytes(data)
+                entry["artifact"] = f"artifacts/{name}"
+            artifacts.append(entry)
+    by_type = {}
+    for event in events:
+        by_type[event["event"]] = by_type.get(event["event"], 0) + 1
+    manifest = {
+        "bundle_format": 1,
+        "schema_version": "0.1",
+        "task_id": events[0]["task_id"] if events else TASK_ID,
+        "topic": "example-topic",
+        "exported_at": "2026-12-01T12:00:00Z",
+        "harness_commit": "0123456789abcdef0123456789abcdef01234567",
+        "harness_dirty": False,
+        "sources": {"trace_live": len(events), "trace_rebuilt": None},
+        "event_count": len(events),
+        "events_by_type": dict(sorted(by_type.items())),
+        "artifacts": artifacts,
+        "denylist": {"used": False, "entries": 0},
+        "cross_check": {"ran": False, "sessions": [], "open_flags": [], "dismissed_flags": [],
+                        "unmatched_dismissals": 0},
+    }
+    manifest.update(manifest_changes or {})
+    save_manifest(folder, manifest)
+    if lines is None:
+        lines = [json.dumps(event) for event in events]
+    (folder / "events.jsonl").write_text("".join(line + "\n" for line in lines), encoding="utf-8")
+    return folder
+
+
+def load_manifest(folder):
+    return json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+
+
+def save_manifest(folder, manifest):
+    (folder / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+
+def retask(events, task_id):
+    """The events moved to another task, with new event_ids."""
+    moved = json.loads(json.dumps(events))
+    for number, event in enumerate(moved, start=1):
+        event["task_id"] = task_id
+        event["event_id"] = f"{task_id}-{number}"
+    return moved
+
+
+@pytest.fixture
+def events():
+    return fixture_events()
+
+
+@pytest.fixture
+def bundles_dir(tmp_path):
+    folder = tmp_path / "bundles"
+    folder.mkdir()
+    return folder
+
+
+@pytest.fixture
+def edit_manifest():
+    """edit_manifest(folder, change) loads the manifest, calls change(manifest), saves it."""
+    def edit(folder, change):
+        manifest = load_manifest(folder)
+        change(manifest)
+        save_manifest(folder, manifest)
+    return edit
+
+
+@pytest.fixture
+def moved_to_task():
+    """moved_to_task(events, task_id): see retask."""
+    return retask
+
+
+@pytest.fixture
+def make_bundle(bundles_dir):
+    """make_bundle(events=None, name=None, parent=None, **write_bundle options) -> bundle folder.
+    The folder is parent/name: parent defaults to bundles_dir, name to the task_id."""
+    def make(events=None, name=None, parent=None, **options):
+        events = fixture_events() if events is None else events
+        name = name or (events[0]["task_id"] if events else TASK_ID)
+        return write_bundle((parent or bundles_dir) / name, events, **options)
+    return make
