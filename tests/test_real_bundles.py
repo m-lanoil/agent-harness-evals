@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from harness_lab import cli, store
+from harness_lab import cli, report, store
 from harness_lab.bundle import check_bundle
 
 BUNDLES_ENV = "HARNESS_LAB_BUNDLES_DIR"
@@ -50,3 +50,80 @@ def test_rebuild_loads_every_event_and_is_repeatable(tmp_path):
     assert cli.main(["rebuild", BUNDLES_DIR, "--db", str(db)]) == 0
     with store.Store(db) as opened:
         assert opened.counts() == first
+
+
+def rebuilt_store(tmp_path):
+    db = tmp_path / "store.sqlite"
+    assert cli.main(["rebuild", BUNDLES_DIR, "--db", str(db)]) == 0
+    return db
+
+
+def known_tasks(db):
+    with store.Store(db) as opened:
+        stored = {row["task_id"] for row in opened.query("SELECT task_id FROM bundles")}
+    return [task_id for task_id in KNOWN if task_id in stored]
+
+
+def test_store_holds_the_known_totals(tmp_path):
+    db = rebuilt_store(tmp_path)
+    tasks = known_tasks(db)
+    assert tasks
+    with store.Store(db) as opened:
+        for task_id in tasks:
+            known = KNOWN[task_id]
+            by_type = opened.query(
+                "SELECT event, COUNT(*) AS n FROM events WHERE task_id = ? GROUP BY event", (task_id,))
+            assert {row["event"]: row["n"] for row in by_type} == known["by_type"], task_id
+            hops = opened.query(
+                "SELECT COUNT(DISTINCT hop) AS n FROM events WHERE task_id = ?", (task_id,))
+            assert hops[0]["n"] == known["hops"], task_id
+            artifacts = opened.query(
+                "SELECT COUNT(DISTINCT r.artifact_sha256) AS n FROM refs r "
+                "JOIN events e ON e.event_id = r.event_id WHERE e.task_id = ?", (task_id,))
+            assert artifacts[0]["n"] == known["artifacts"], task_id
+
+
+def test_report_gives_the_known_totals(tmp_path):
+    db = rebuilt_store(tmp_path)
+    with store.Store(db) as opened:
+        built = report.build(opened.report_inputs())
+    tasks = {task["task_id"]: task for task in built["tasks"]}
+    for task_id in known_tasks(db):
+        known, task = KNOWN[task_id], tasks[task_id]
+        totals = task["run_totals"]
+        assert totals["count"] == known["by_type"]["hop_run"], task_id
+        nulls = len(known["null_hop_runs"])
+        for field, value in known["known_sums"].items():
+            assert totals["metrics"][field] == {
+                "value": value, "known": totals["count"] - nulls, "null": nulls}, (task_id, field)
+        assert totals["tokens"]["null_event_ids"] == known["null_hop_runs"], task_id
+        assert {d: len(ids) for d, ids in task["gates"]["by_decision"].items()} == known["gates"], task_id
+        assert task["hop_gates"] == known["hop_gates"], task_id
+        assert len(task["corrections"]) == known["corrections"], task_id
+        assert [o["claims_fixed"] for o in task["outcomes"]] == known["outcome_bands"], task_id
+        assert {run["worker"] for run in task["runs"]} == {"developer"}, task_id
+
+
+def test_figure_queries_give_the_known_totals(tmp_path):
+    db = rebuilt_store(tmp_path)
+    with store.Store(db) as opened:
+        for task_id in known_tasks(db):
+            known = KNOWN[task_id]
+            gates = opened.query(store.FIGURE_QUERIES["task_gates_by_decision"], (task_id,))
+            assert {row["decision"]: row["gates"] for row in gates} == {
+                decision: n for decision, n in known["gates"].items() if n}, task_id
+            totals = opened.query(store.FIGURE_QUERIES["task_hop_run_totals"], (task_id,))[0]
+            for field, value in known["known_sums"].items():
+                assert totals[field] == value, (task_id, field)
+                assert totals[f"{field}_known"] == totals["hop_runs"] - len(known["null_hop_runs"])
+            unknown = opened.query(store.FIGURE_QUERIES["task_tokens_unknown"], (task_id,))
+            assert [row["event_id"] for row in unknown] == known["null_hop_runs"], task_id
+
+
+def test_report_command_runs_on_the_real_store(tmp_path):
+    db = rebuilt_store(tmp_path)
+    out = tmp_path / "eval_report.md"
+    assert cli.main(["report", "--db", str(db), "--out", str(out)]) == 0
+    text = out.read_text(encoding="utf-8")
+    for task_id in known_tasks(db):
+        assert f"## Task `{task_id}`" in text

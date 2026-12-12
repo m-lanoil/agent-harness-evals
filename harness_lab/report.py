@@ -1,0 +1,435 @@
+"""The harness eval report: totals per task and per worker, as Markdown.
+
+Figures come from the hop_run, gate, correction and outcome events in the store. The
+worker of a hop is the worker named in that hop's brief (the hop_workers table). A null
+value is unknown, not zero: totals add only the known values and say how many they cover.
+Every figure is printed next to the event_ids it was computed from.
+"""
+from harness_lab import store
+
+METRICS = (
+    ("cost_usd", "Cost (USD)", "sum"),
+    ("turns", "Turns", "sum"),
+    ("tool_calls", "Tool calls", "sum"),
+    ("mcp_calls", "MCP calls", "sum"),
+    ("duration_s", "Duration (s)", "sum"),
+    ("peak_context_pct", "Peak context (%)", "max"),
+)
+TOKEN_FIELDS = (
+    ("input", "Input"),
+    ("output", "Output"),
+    ("cache_read", "Cache read"),
+    ("cache_creation", "Cache creation"),
+)
+DECISIONS = ("approved", "revised", "rejected")
+NO_BRIEF = "(no brief)"
+NO_HOP = "(no hop)"
+
+
+class NoSuchTask(Exception):
+    """The store holds no task, or not the task asked for."""
+
+
+def total(values, how="sum"):
+    """Combine values, skipping None. Returns {"value", "known", "null"}.
+
+    value is the sum of the known values (the largest one when how is "max"), or None when
+    no value is known. known and null count the values that were and were not None."""
+    known = [value for value in values if value is not None]
+    if not known:
+        combined = None
+    elif how == "max":
+        combined = max(known)
+    else:
+        combined = sum(known)
+    return {"value": combined, "known": len(known), "null": len(values) - len(known)}
+
+
+def worker_index(rows):
+    """{(task_id, hop): worker} from hop_workers rows. Two briefs naming different workers
+    for one hop give "a + b"."""
+    found = {}
+    for row in rows:
+        names = found.setdefault((row["task_id"], row["hop"]), [])
+        if row["worker"] not in names:
+            names.append(row["worker"])
+    return {key: " + ".join(sorted(names)) for key, names in found.items()}
+
+
+def worker_of(workers, task_id, hop):
+    """The worker of a hop, NO_BRIEF if the hop has no brief, None for a task-level event."""
+    if hop is None:
+        return None
+    return workers.get((task_id, hop), NO_BRIEF)
+
+
+def run_row(event, workers):
+    data = event["data"]
+    row = {
+        "event_id": event["event_id"],
+        "task_id": event["task_id"],
+        "line": event["line"],
+        "hop": event["hop"],
+        "fidelity": event["fidelity"],
+        "worker": worker_of(workers, event["task_id"], event["hop"]) or NO_HOP,
+        "tokens": data["tokens"],
+    }
+    for field, _, _ in METRICS:
+        row[field] = data[field]
+    return row
+
+
+def token_totals(runs):
+    """Token totals per model and field, over the runs whose tokens are recorded.
+
+    Returns {"models": {model: {field: total}}, "recorded": n, "null_event_ids": [...]}.
+    A run whose tokens object has no entry for a model did not use that model, so it is
+    not counted for that model at all. A run whose tokens are null is unknown for every
+    model and is listed in null_event_ids."""
+    recorded = [run["tokens"] for run in runs if run["tokens"] is not None]
+    models = sorted({model for tokens in recorded for model in tokens})
+    return {
+        "models": {
+            model: {
+                field: total([tokens[model][field] for tokens in recorded if model in tokens])
+                for field, _ in TOKEN_FIELDS
+            }
+            for model in models
+        },
+        "recorded": len(recorded),
+        "null_event_ids": [run["event_id"] for run in runs if run["tokens"] is None],
+    }
+
+
+def summarise_runs(runs):
+    """Totals over hop_run rows: {"count", "metrics": {field: total}, "tokens", "event_ids"}."""
+    return {
+        "count": len(runs),
+        "metrics": {field: total([run[field] for run in runs], how) for field, _, how in METRICS},
+        "tokens": token_totals(runs),
+        "event_ids": [run["event_id"] for run in runs],
+    }
+
+
+def summarise_gates(gates):
+    """{"count", "by_decision": {decision: [event_ids]}}, with every decision in DECISIONS."""
+    by_decision = {decision: [] for decision in DECISIONS}
+    for gate in gates:
+        by_decision.setdefault(gate["decision"], []).append(gate["event_id"])
+    return {"count": len(gates), "by_decision": by_decision}
+
+
+def build(inputs):
+    """The report's figures from Store.report_inputs()."""
+    workers = worker_index(inputs["workers"])
+    tasks = {row["task_id"]: {"row": row, "runs": [], "gates": [], "corrections": [], "outcomes": []}
+             for row in inputs["tasks"]}
+    for event in inputs["events"]:
+        task = tasks.get(event["task_id"])
+        if task is None:
+            continue
+        data = event["data"]
+        if event["event"] == "hop_run":
+            task["runs"].append(run_row(event, workers))
+        elif event["event"] == "gate":
+            task["gates"].append({
+                "event_id": event["event_id"],
+                "hop": event["hop"],
+                "decision": data["decision"],
+                "worker": worker_of(workers, event["task_id"], event["hop"]),
+            })
+        elif event["event"] == "correction":
+            task["corrections"].append({
+                "event_id": event["event_id"],
+                "hop": event["hop"],
+                "claims_fixed": data["claims_fixed"],
+            })
+        elif event["event"] == "outcome":
+            task["outcomes"].append({
+                "event_id": event["event_id"],
+                "date": data["date"],
+                "claims_fixed": data["claims_fixed"],
+            })
+
+    report_tasks = []
+    for task in tasks.values():
+        runs = sorted(task["runs"], key=lambda run: (run["hop"] is None, run["hop"] or 0, run["line"]))
+        report_tasks.append({
+            "task_id": task["row"]["task_id"],
+            "topic": task["row"]["topic"],
+            "exported_at": task["row"]["exported_at"],
+            "event_count": task["row"]["event_count"],
+            "runs": runs,
+            "run_totals": summarise_runs(runs),
+            "gates": summarise_gates(task["gates"]),
+            "hop_gates": sum(1 for gate in task["gates"] if gate["hop"] is not None),
+            "corrections": task["corrections"],
+            "claims_fixed": total([correction["claims_fixed"] for correction in task["corrections"]]),
+            "outcomes": task["outcomes"],
+        })
+
+    all_runs = [run for task in report_tasks for run in task["runs"]]
+    all_gates = [gate for task in tasks.values() for gate in task["gates"]]
+    hop_gates = [gate for gate in all_gates if gate["worker"] is not None]
+    names = sorted({run["worker"] for run in all_runs} | {gate["worker"] for gate in hop_gates})
+    by_worker = [{
+        "worker": name,
+        "runs": summarise_runs([run for run in all_runs if run["worker"] == name]),
+        "gates": summarise_gates([gate for gate in hop_gates if gate["worker"] == name]),
+    } for name in names]
+    return {
+        "tasks": report_tasks,
+        "workers": by_worker,
+        "task_level": {
+            "gates": len(all_gates) - len(hop_gates),
+            "corrections": sum(len(task["corrections"]) for task in report_tasks),
+            "outcomes": sum(len(task["outcomes"]) for task in report_tasks),
+        },
+    }
+
+
+def number(value, field=None):
+    """value as report text: "unknown" for None, money to cents, seconds to tenths."""
+    if value is None:
+        return "unknown"
+    if field == "cost_usd":
+        return f"{value:,.2f}"
+    if field == "duration_s":
+        return f"{value:,.1f}"
+    if field == "peak_context_pct":
+        return f"{value:.2f}"
+    return f"{value:,}"
+
+
+def total_cell(result, field=None):
+    """A total as report text, with "(k of n known)" when some values were null."""
+    known, null = result["known"], result["null"]
+    if known == 0 and null == 0:
+        return "none"
+    if known == 0:
+        return f"unknown (0 of {null} known)"
+    text = number(result["value"], field)
+    if null:
+        text += f" ({known} of {known + null} known)"
+    return text
+
+
+def id_list(event_ids):
+    return ", ".join(f"`{event_id}`" for event_id in event_ids) or "none"
+
+
+def plural(count, word):
+    return f"{count} {word}" if count == 1 else f"{count} {word}s"
+
+
+def row(cells):
+    return "| " + " | ".join(str(cell) for cell in cells) + " |"
+
+
+def table(header, rows):
+    return [row(header), row(["---"] * len(header)), *[row(cells) for cells in rows]]
+
+
+def metric_total_cells(totals):
+    """One total cell per METRICS entry; a "max" total that has a value reads "highest ..."."""
+    cells = []
+    for field, _, how in METRICS:
+        result = totals["metrics"][field]
+        cell = total_cell(result, field)
+        cells.append(f"highest {cell}" if how == "max" and result["known"] else cell)
+    return cells
+
+
+def render_runs(task):
+    lines = ["### Hop runs", ""]
+    runs, totals = task["runs"], task["run_totals"]
+    if not runs:
+        return lines + ["No `hop_run` events.", ""]
+    lines += [
+        f"{plural(len(runs), 'hop run')}. Each row is one `hop_run` event. The Total row adds the "
+        "known values; for peak context it gives the highest.",
+        "",
+    ]
+    header = ["Hop", "Worker", "Fidelity", *[label for _, label, _ in METRICS], "event_id"]
+    rows = [[
+        "—" if run["hop"] is None else run["hop"],
+        run["worker"],
+        run["fidelity"],
+        *[number(run[field], field) for field, _, _ in METRICS],
+        f"`{run['event_id']}`",
+    ] for run in runs]
+    rows.append(["**Total**", "", "", *metric_total_cells(totals), ""])
+    return lines + table(header, rows) + [""]
+
+
+TOKEN_HEADER = ["Model", *[label for _, label in TOKEN_FIELDS]]
+
+
+def token_rows(totals):
+    """One row per model: the model, then a total cell per TOKEN_FIELDS entry."""
+    return [[model, *[total_cell(fields[field]) for field, _ in TOKEN_FIELDS]]
+            for model, fields in totals["tokens"]["models"].items()]
+
+
+def token_note(totals):
+    """How many of the hop runs have tokens recorded, and the ids of those that do not."""
+    tokens = totals["tokens"]
+    note = f"tokens recorded for {tokens['recorded']} of {totals['count']} hop runs"
+    if tokens["null_event_ids"]:
+        note += f"; unknown for {id_list(tokens['null_event_ids'])}"
+    return note
+
+
+def render_tokens(totals):
+    note = token_note(totals)
+    lines = ["From the same hop runs: " + note + ".", ""]
+    rows = token_rows(totals)
+    if not rows:
+        return lines
+    return lines + table(TOKEN_HEADER, rows) + [""]
+
+
+def render_gates(task):
+    gates = task["gates"]
+    lines = ["### Gates", ""]
+    if not gates["count"]:
+        return lines + ["No `gate` events.", ""]
+    counts = ", ".join(f"{len(ids)} {decision}" for decision, ids in gates["by_decision"].items())
+    task_level = gates["count"] - task["hop_gates"]
+    lines += [f"{plural(gates['count'], 'gate')}: {counts}. {task['hop_gates']} at a hop, "
+              f"{task_level} task-level.", ""]
+    for decision, ids in gates["by_decision"].items():
+        lines.append(f"- **{decision}** ({len(ids)}): {id_list(ids)}")
+    return lines + [""]
+
+
+def render_corrections(task):
+    corrections = task["corrections"]
+    lines = ["### Corrections", ""]
+    if not corrections:
+        return lines + ["No `correction` events.", ""]
+    lines += [f"{plural(len(corrections), 'correction')}. Claims fixed, added up: "
+              f"{total_cell(task['claims_fixed'])}.", ""]
+    rows = [[f"`{c['event_id']}`", "—" if c["hop"] is None else c["hop"], number(c["claims_fixed"])]
+            for c in corrections]
+    return lines + table(["event_id", "Hop", "Claims fixed"], rows) + [""]
+
+
+def render_outcomes(task):
+    outcomes = task["outcomes"]
+    lines = ["### Outcome", ""]
+    if not outcomes:
+        return lines + ["No `outcome` event.", ""]
+    lines += ["Claims fixed is shown as written: a band (`0`, `1-3`, `4+`) or a count. "
+              "It is not added up.", ""]
+    rows = [[f"`{o['event_id']}`", o["date"], f"`{o['claims_fixed']}`"] for o in outcomes]
+    return lines + table(["event_id", "Date", "Claims fixed"], rows) + [""]
+
+
+def render_task(task):
+    exported = task["exported_at"] or "unknown"
+    lines = [
+        f"## Task `{task['task_id']}`",
+        "",
+        f"Topic `{task['topic'] or 'unknown'}`. Bundle exported {exported}; "
+        f"{task['event_count']} events in the store.",
+        "",
+    ]
+    lines += render_runs(task)
+    if task["runs"]:
+        lines += ["### Tokens by model", ""] + render_tokens(task["run_totals"])
+    lines += render_gates(task)
+    lines += render_corrections(task)
+    lines += render_outcomes(task)
+    return lines
+
+
+def render_workers(report):
+    level = report["task_level"]
+    lines = [
+        "## Per worker",
+        "",
+        "Hop runs and hop-level gates, joined to the worker named in the same hop's `brief`, "
+        "across every task in this report. Task-level events (no hop) have no worker and are "
+        f"counted per task only, above: {plural(level['gates'], 'gate')}, "
+        f"{plural(level['corrections'], 'correction')} and {plural(level['outcomes'], 'outcome')}.",
+        "",
+    ]
+    workers = report["workers"]
+    if not workers:
+        return lines + ["No hop runs or hop-level gates.", ""]
+
+    lines += ["### Hop runs by worker", ""]
+    header = ["Worker", "Hop runs", *[label for _, label, _ in METRICS]]
+    rows = [[w["worker"], w["runs"]["count"], *metric_total_cells(w["runs"])] for w in workers]
+    lines += table(header, rows) + [""]
+    lines += [f"- **{w['worker']}**: {id_list(w['runs']['event_ids'])}" for w in workers] + [""]
+
+    lines += ["### Tokens by worker", ""]
+    notes, rows = [], []
+    for w in workers:
+        if w["runs"]["count"]:
+            notes.append(f"- **{w['worker']}**: {token_note(w['runs'])}.")
+            rows += [[w["worker"], *cells] for cells in token_rows(w["runs"])]
+    if rows:
+        lines += table(["Worker", *TOKEN_HEADER], rows) + [""]
+    lines += notes + [""]
+
+    lines += ["### Gates by worker", ""]
+    header = ["Worker", "Gates", *[decision.capitalize() for decision in DECISIONS]]
+    rows = [[w["worker"], w["gates"]["count"],
+             *[len(w["gates"]["by_decision"][decision]) for decision in DECISIONS]] for w in workers]
+    lines += table(header, rows) + [""]
+    for w in workers:
+        ids = [event_id for decision_ids in w["gates"]["by_decision"].values() for event_id in decision_ids]
+        lines.append(f"- **{w['worker']}**: {id_list(ids)}")
+    return lines + [""]
+
+
+HOW_TO_READ = [
+    "## How to read this report",
+    "",
+    "- The figures come from four kinds of trace event. A `hop_run` is one worker run: its cost, "
+    "turns, tool and MCP calls, duration, peak context and tokens. A `gate` is a decision on the "
+    "work: approved, revised or rejected. A `correction` is a fix made after a deliverable was "
+    "handed over. An `outcome` is the task's track-record row.",
+    "- The worker of a hop is the worker named in that hop's `brief`. `(no brief)` means the hop "
+    "has no brief in the trace.",
+    "- **unknown** means the trace holds no value, for example for a hop run rebuilt after its "
+    "transcript was gone. Unknown is not zero. Totals add only the known values and say "
+    "\"(5 of 6 known)\" when some are missing.",
+    "- Peak context is the highest value seen, not a sum.",
+    "- Every figure sits next to the `event_id`s it was computed from. `docs/QUERYING.md` shows "
+    "how to look up any of them, and how to recompute each figure in SQL.",
+    "",
+]
+
+
+def render(report, source):
+    """The report as Markdown text. source names the store it was read from."""
+    tasks = report["tasks"]
+    names = id_list([task["task_id"] for task in tasks])
+    lines = [
+        "# Harness eval report",
+        "",
+        f"Read from the harness-lab store `{source}`. {plural(len(tasks), 'task')}: {names}.",
+        "",
+        *HOW_TO_READ,
+    ]
+    for task in tasks:
+        lines += render_task(task)
+    lines += render_workers(report)
+    return "\n".join(lines).rstrip("\n") + "\n"
+
+
+def report_text(db_path, task_id=None):
+    """The report for every task in the store at db_path, or only task_id.
+
+    Raise NoSuchTask if there is nothing to report."""
+    with store.Store(db_path) as opened:
+        inputs = opened.report_inputs(task_id)
+    if not inputs["tasks"]:
+        if task_id is None:
+            raise NoSuchTask("the store holds no task; run ingest or rebuild first")
+        raise NoSuchTask(f"task {task_id} is not in the store")
+    return render(build(inputs), str(db_path))

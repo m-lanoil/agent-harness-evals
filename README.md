@@ -3,9 +3,10 @@
 Reads the trace export bundles of the agent harness, checks them, and loads them into an SQLite store for harness evals and, later, memory and context work.
 
 - `contracts/`: a pinned, byte-identical copy of the trace contract (schema v0.1 and its fixtures). Do not edit it here; a new contract version arrives as a new schema file plus one entry in `harness_lab/versions.py`.
-- `harness_lab/`: the package. `bundle.py` holds the checks, `store.py` all database access, `cli.py` the commands.
+- `harness_lab/`: the package. `bundle.py` holds the checks, `store.py` all database access, `report.py` the eval report, `cli.py` the commands.
 - `docs/BUNDLE_CHECKS.md`: what `validate` checks and which manifest fields it relies on.
 - `docs/STORE_SCHEMA.md`: the store's tables and example queries.
+- `docs/QUERYING.md`: how a script or a Claude session queries the store, with the SQL behind every report figure.
 
 ## Commands
 
@@ -16,10 +17,13 @@ uv sync
 uv run python -m harness_lab validate <bundle>...
 uv run python -m harness_lab ingest <bundle>... [--db data/harness_lab.sqlite]
 uv run python -m harness_lab rebuild <bundles_dir> [--db data/harness_lab.sqlite]
+uv run python -m harness_lab report [--db data/harness_lab.sqlite] [--task <task_id>] [--out <file>]
 uv run python -m pytest
 ```
 
-Exit codes: 0 clean or warnings only, 1 check failures, 2 bad invocation.
+Exit codes: 0 clean or warnings only, 1 check failures, 2 bad invocation (for `report`, also a missing store or an unknown task).
+
+`report` writes Markdown totals per task and per worker: cost, tokens, turns, tool and MCP calls, duration, peak context, gates by decision, corrections and outcomes. Each figure is printed next to the `event_id`s it came from. It goes to stdout, or to `--out`.
 
 Tests against real bundles run only when `HARNESS_LAB_BUNDLES_DIR` names the directory holding them:
 

@@ -85,6 +85,132 @@ EXAMPLE_QUERIES = {
     ),
 }
 
+REPORT_QUERIES = {
+    "tasks": (
+        "SELECT task_id, topic, exported_at, event_count FROM bundles "
+        "WHERE ? IS NULL OR task_id = ? ORDER BY task_id"
+    ),
+    "events": (
+        "SELECT task_id, line, event_id, event, hop, fidelity, data FROM events "
+        "WHERE event IN ('hop_run', 'gate', 'correction', 'outcome') "
+        "AND (? IS NULL OR task_id = ?) ORDER BY task_id, line"
+    ),
+    "workers": (
+        "SELECT task_id, hop, worker FROM hop_workers "
+        "WHERE hop IS NOT NULL AND (? IS NULL OR task_id = ?) ORDER BY task_id, hop, worker"
+    ),
+}
+
+# The report's figures recomputed in SQL, for docs/QUERYING.md. The task_* queries take one
+# parameter, a task_id; the worker_* queries cover every task. The report itself does its
+# arithmetic in harness_lab/report.py; tests/test_report.py checks that these agree with it.
+FIGURE_QUERIES = {
+    "task_hop_runs": """
+SELECT e.hop, w.worker, e.fidelity, e.event_id,
+       json_extract(e.data, '$.cost_usd') AS cost_usd,
+       json_extract(e.data, '$.turns') AS turns,
+       json_extract(e.data, '$.tool_calls') AS tool_calls,
+       json_extract(e.data, '$.mcp_calls') AS mcp_calls,
+       json_extract(e.data, '$.duration_s') AS duration_s,
+       json_extract(e.data, '$.peak_context_pct') AS peak_context_pct
+FROM events e
+LEFT JOIN hop_workers w ON w.task_id = e.task_id AND w.hop = e.hop
+WHERE e.task_id = ? AND e.event = 'hop_run'
+ORDER BY e.hop, e.line""",
+    "task_hop_run_totals": """
+SELECT count(*) AS hop_runs,
+       sum(json_extract(data, '$.cost_usd')) AS cost_usd,
+       count(json_extract(data, '$.cost_usd')) AS cost_usd_known,
+       sum(json_extract(data, '$.turns')) AS turns,
+       count(json_extract(data, '$.turns')) AS turns_known,
+       sum(json_extract(data, '$.tool_calls')) AS tool_calls,
+       count(json_extract(data, '$.tool_calls')) AS tool_calls_known,
+       sum(json_extract(data, '$.mcp_calls')) AS mcp_calls,
+       count(json_extract(data, '$.mcp_calls')) AS mcp_calls_known,
+       sum(json_extract(data, '$.duration_s')) AS duration_s,
+       count(json_extract(data, '$.duration_s')) AS duration_s_known,
+       max(json_extract(data, '$.peak_context_pct')) AS peak_context_pct,
+       count(json_extract(data, '$.peak_context_pct')) AS peak_context_pct_known,
+       group_concat(event_id, ', ') AS event_ids
+FROM events
+WHERE task_id = ? AND event = 'hop_run'""",
+    "task_tokens_by_model": """
+SELECT m.key AS model,
+       count(*) AS hop_runs,
+       sum(json_extract(m.value, '$.input')) AS input,
+       count(json_extract(m.value, '$.input')) AS input_known,
+       sum(json_extract(m.value, '$.output')) AS output,
+       count(json_extract(m.value, '$.output')) AS output_known,
+       sum(json_extract(m.value, '$.cache_read')) AS cache_read,
+       count(json_extract(m.value, '$.cache_read')) AS cache_read_known,
+       sum(json_extract(m.value, '$.cache_creation')) AS cache_creation,
+       count(json_extract(m.value, '$.cache_creation')) AS cache_creation_known,
+       group_concat(e.event_id, ', ') AS event_ids
+FROM events e, json_each(e.data, '$.tokens') AS m
+WHERE e.task_id = ? AND e.event = 'hop_run' AND json_type(e.data, '$.tokens') = 'object'
+GROUP BY m.key
+ORDER BY m.key""",
+    "task_tokens_unknown": """
+SELECT event_id
+FROM events
+WHERE task_id = ? AND event = 'hop_run' AND json_type(data, '$.tokens') = 'null'
+ORDER BY line""",
+    "task_gates_by_decision": """
+SELECT json_extract(data, '$.decision') AS decision,
+       count(*) AS gates,
+       count(hop) AS at_a_hop,
+       group_concat(event_id, ', ') AS event_ids
+FROM events
+WHERE task_id = ? AND event = 'gate'
+GROUP BY json_extract(data, '$.decision')
+ORDER BY json_extract(data, '$.decision')""",
+    "task_correction_totals": """
+SELECT count(*) AS corrections,
+       sum(json_extract(data, '$.claims_fixed')) AS claims_fixed,
+       count(json_extract(data, '$.claims_fixed')) AS claims_fixed_known,
+       group_concat(event_id, ', ') AS event_ids
+FROM events
+WHERE task_id = ? AND event = 'correction'""",
+    "task_outcomes": """
+SELECT event_id,
+       json_extract(data, '$.date') AS date,
+       json_extract(data, '$.claims_fixed') AS claims_fixed
+FROM events
+WHERE task_id = ? AND event = 'outcome'
+ORDER BY line""",
+    "worker_hop_runs": """
+SELECT w.worker,
+       count(*) AS hop_runs,
+       sum(json_extract(e.data, '$.cost_usd')) AS cost_usd,
+       count(json_extract(e.data, '$.cost_usd')) AS cost_usd_known,
+       sum(json_extract(e.data, '$.turns')) AS turns,
+       count(json_extract(e.data, '$.turns')) AS turns_known,
+       sum(json_extract(e.data, '$.tool_calls')) AS tool_calls,
+       count(json_extract(e.data, '$.tool_calls')) AS tool_calls_known,
+       sum(json_extract(e.data, '$.mcp_calls')) AS mcp_calls,
+       count(json_extract(e.data, '$.mcp_calls')) AS mcp_calls_known,
+       sum(json_extract(e.data, '$.duration_s')) AS duration_s,
+       count(json_extract(e.data, '$.duration_s')) AS duration_s_known,
+       max(json_extract(e.data, '$.peak_context_pct')) AS peak_context_pct,
+       count(json_extract(e.data, '$.peak_context_pct')) AS peak_context_pct_known,
+       group_concat(e.event_id, ', ') AS event_ids
+FROM events e
+JOIN hop_workers w ON w.task_id = e.task_id AND w.hop = e.hop
+WHERE e.event = 'hop_run'
+GROUP BY w.worker
+ORDER BY w.worker""",
+    "worker_gates": """
+SELECT w.worker,
+       json_extract(e.data, '$.decision') AS decision,
+       count(*) AS gates,
+       group_concat(e.event_id, ', ') AS event_ids
+FROM events e
+JOIN hop_workers w ON w.task_id = e.task_id AND w.hop = e.hop
+WHERE e.event = 'gate'
+GROUP BY w.worker, json_extract(e.data, '$.decision')
+ORDER BY w.worker, json_extract(e.data, '$.decision')""",
+}
+
 
 class StoreError(Exception):
     """The store cannot be used: the file is not a harness-lab store, or has another format."""
@@ -283,6 +409,21 @@ class Store:
     def query(self, sql, parameters=()):
         """Rows of a read query as dicts."""
         return [dict(zip(row.keys(), row)) for row in self._con.execute(sql, parameters)]
+
+    def report_inputs(self, task_id=None):
+        """The rows the eval report is computed from, as {"tasks", "events", "workers"}.
+
+        Each is a list of dicts from REPORT_QUERIES, limited to task_id when it is given.
+        Each event's "data" is parsed from JSON."""
+        parameters = (task_id, task_id)
+        events = self.query(REPORT_QUERIES["events"], parameters)
+        for row in events:
+            row["data"] = json.loads(row["data"])
+        return {
+            "tasks": self.query(REPORT_QUERIES["tasks"], parameters),
+            "events": events,
+            "workers": self.query(REPORT_QUERIES["workers"], parameters),
+        }
 
     def counts(self):
         """{table: row count} for every table."""

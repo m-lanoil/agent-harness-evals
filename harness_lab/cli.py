@@ -1,17 +1,19 @@
-"""Command line: validate, ingest and rebuild.
+"""Command line: validate, ingest, rebuild and report.
 
   python -m harness_lab validate <bundle>...
   python -m harness_lab ingest <bundle>... [--db <file>]
   python -m harness_lab rebuild <bundles_dir> [--db <file>]
+  python -m harness_lab report [--db <file>] [--task <task_id>] [--out <file>]
 
 Exit codes: 0 clean or warnings only; 1 a check failed or a bundle was refused;
-2 bad invocation (including a --db file that is not a harness-lab store).
+2 bad invocation (including a --db file that is not a harness-lab store, no store file
+for report, or a task that is not in the store).
 """
 import argparse
 import sys
 from pathlib import Path
 
-from harness_lab import bundle, store
+from harness_lab import bundle, report, store
 
 
 def build_parser():
@@ -34,6 +36,12 @@ def build_parser():
     rebuild.add_argument("bundles_dir", help="the directory holding one folder per bundle")
     rebuild.add_argument("--db", default=str(store.DEFAULT_DB), help="store file; default %(default)s")
     rebuild.set_defaults(func=run_rebuild)
+
+    report_cmd = commands.add_parser("report", help="write the eval report (Markdown) from the store")
+    report_cmd.add_argument("--db", default=str(store.DEFAULT_DB), help="store file; default %(default)s")
+    report_cmd.add_argument("--task", default=None, help="report only this task_id; default every task")
+    report_cmd.add_argument("--out", default=None, help="write the report to this file; default stdout")
+    report_cmd.set_defaults(func=run_report)
     return parser
 
 
@@ -141,6 +149,24 @@ def run_rebuild(args):
         return fail(exc)
     with store.Store(args.db) as db:
         return ingest_checked(db, checks)
+
+
+def run_report(args):
+    db = Path(args.db)
+    if not db.exists():
+        return fail(f"no store at {db}; run ingest or rebuild first")
+    try:
+        text = report.report_text(db, args.task)
+    except (store.StoreError, report.NoSuchTask) as exc:
+        return fail(exc)
+    if args.out is None:
+        print(text, end="")
+        return 0
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8")
+    print(f"wrote the report to {out}")
+    return 0
 
 
 def main(argv=None):

@@ -112,6 +112,8 @@ LEFT JOIN artifacts a ON a.sha256 = r.artifact_sha256
 WHERE r.event_id = ?
 ```
 
+The eval report reads through `Store.report_inputs()` (`REPORT_QUERIES` in `store.py`) and adds no table. `docs/QUERYING.md` holds the SQL behind each report figure (`FIGURE_QUERIES`).
+
 ## Ingest rules
 - A bundle with any check error is refused (see `docs/BUNDLE_CHECKS.md`).
 - A bundle is written in one transaction. A conflict rolls the whole bundle back.
