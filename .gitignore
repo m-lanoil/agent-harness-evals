@@ -9,3 +9,8 @@ data/
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Reports are regenerated from the store on demand.
+reports/
+
+.DS_Store
