@@ -8,7 +8,8 @@ from pathlib import Path
 
 from jsonschema.validators import Draft202012Validator
 
-CONTRACTS_DIR = Path(__file__).resolve().parent.parent / "contracts"
+# src/harness_lab/versions.py -> repo root
+CONTRACTS_DIR = Path(__file__).resolve().parents[2] / "contracts"
 
 SCHEMA_FILES = {
     "0.1": "trace.v0.1.schema.json",

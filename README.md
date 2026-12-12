@@ -2,8 +2,8 @@
 
 Reads the trace export bundles of the agent harness, checks them, and loads them into an SQLite store for harness evals and, later, memory and context work.
 
-- `contracts/`: the main copy of the trace contract (since 2026-12-12), schema v0.1 and its fixtures. A new version is made here first, as a new schema file plus one entry in `harness_lab/versions.py`, and then copied into the producer repo's pinned `contracts/`.
-- `harness_lab/`: the package. `bundle.py` holds the checks, `store.py` all database access, `report.py` the eval report, `cli.py` the commands.
+- `contracts/`: the main copy of the trace contract (since 2026-12-12), schema v0.1 and its fixtures. A new version is made here first, as a new schema file plus one entry in `src/harness_lab/versions.py`, and then copied into the producer repo's pinned `contracts/`.
+- `src/harness_lab/`: the package. `bundle.py` holds the checks, `store.py` all database access, `report.py` the eval report, `cli.py` the commands.
 - `docs/BUNDLE_CHECKS.md`: what `validate` checks and which manifest fields it relies on.
 - `docs/STORE_SCHEMA.md`: the store's tables and example queries.
 - `docs/QUERYING.md`: how a script or a Claude session queries the store, with the SQL behind every report figure.

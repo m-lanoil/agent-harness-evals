@@ -103,7 +103,7 @@ REPORT_QUERIES = {
 
 # The report's figures recomputed in SQL, for docs/QUERYING.md. The task_* queries take one
 # parameter, a task_id; the worker_* queries cover every task. The report itself does its
-# arithmetic in harness_lab/report.py; tests/test_report.py checks that these agree with it.
+# arithmetic in src/harness_lab/report.py; tests/test_report.py checks that these agree with it.
 FIGURE_QUERIES = {
     "task_hop_runs": """
 SELECT e.hop, w.worker, e.fidelity, e.event_id,
