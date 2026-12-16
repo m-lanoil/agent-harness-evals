@@ -11,7 +11,7 @@ from jsonschema.validators import Draft202012Validator
 
 CONTRACTS = Path(__file__).resolve().parent.parent / "contracts"
 SCHEMA = CONTRACTS / "trace.v0.2.schema.json"
-PINNED_SCHEMA_SHA256 = "b4c94a29b89ba894af8bf0ea3690d54bff33801950a461a1050f280f0a04f924"
+PINNED_SCHEMA_SHA256 = "8cf01b8613c41620a1f8f0535522744e6308eaf1d6298d4114d95fda58a588aa"
 VALID = sorted((CONTRACTS / "fixtures" / "v0.2" / "valid").glob("*.jsonl"))
 INVALID = sorted((CONTRACTS / "fixtures" / "v0.2" / "invalid").glob("*.jsonl"))
 
@@ -39,8 +39,8 @@ def test_schema_is_valid():
 
 
 def test_fixture_sets_are_present():
-    assert len(VALID) == 4
-    assert len(INVALID) == 58
+    assert len(VALID) == 5
+    assert len(INVALID) == 75
 
 
 @pytest.mark.parametrize("path", VALID)
