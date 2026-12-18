@@ -85,7 +85,7 @@ WHERE e.task_id = ? AND e.event = 'hop_run'
 ORDER BY e.hop, e.line
 ```
 
-`worker` is NULL when the hop has no brief; the report prints `(no brief)`. A hop with two briefs gives two rows here, while the report shows one row with both workers (`a + b`).
+`worker` is NULL when the hop has no brief; the report prints `(no brief)`. A hop has at most one brief (`BUNDLE_CHECKS.md`), so there is one row per hop.
 
 ### Hop run totals of a task (the report's "Total" row)
 
@@ -218,7 +218,7 @@ GROUP BY w.worker
 ORDER BY w.worker
 ```
 
-To match a `report --task <id>` run, add `AND e.task_id = ?`. This join leaves out hop runs whose hop has no brief, and counts a run twice when its hop has two briefs. The report instead shows those runs under `(no brief)` and `a + b`. Today every hop has exactly one brief.
+To match a `report --task <id>` run, add `AND e.task_id = ?`. This join leaves out hop runs whose hop has no brief; the report instead shows those runs under `(no brief)`.
 
 ### Hop-level gates per worker (the report's "Gates by worker")
 

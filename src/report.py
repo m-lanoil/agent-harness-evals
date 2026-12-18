@@ -60,14 +60,8 @@ def total(values, how="sum"):
 
 
 def worker_index(rows):
-    """{(task_id, hop): worker} from hop_workers rows. Two briefs naming different workers
-    for one hop give "a + b"."""
-    found = {}
-    for row in rows:
-        names = found.setdefault((row["task_id"], row["hop"]), [])
-        if row["worker"] not in names:
-            names.append(row["worker"])
-    return {key: " + ".join(sorted(names)) for key, names in found.items()}
+    """{(task_id, hop): worker} from hop_workers rows. validate allows one brief per hop."""
+    return {(row["task_id"], row["hop"]): row["worker"] for row in rows}
 
 
 def worker_of(workers, task_id, hop):

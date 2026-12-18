@@ -78,7 +78,7 @@ Primary key (`event_id`, `field`).
 | `hop` | INTEGER | Its hop. |
 | `worker` | TEXT | `data.worker` of the brief. |
 
-A hop with two briefs has two rows, so a join on (`task_id`, `hop`) returns both.
+A hop has at most one brief (`BUNDLE_CHECKS.md`), so a join on (`task_id`, `hop`) returns at most one row.
 
 ## Example queries
 
