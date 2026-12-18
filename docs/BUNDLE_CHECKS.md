@@ -67,7 +67,7 @@ An artifact map entry:
 - Every valid event's `task_id` equals the manifest's.
 - Every valid event's `schema_version` equals the manifest's. A bundle is exported under one schema version, so an event of another version, even a known one that passes its own schema, is an error that names both versions. (No earlier rule covered this; it was added with schema 0.2.) It is not checked when the manifest's own `schema_version` is missing or unknown, which is already an error.
 - `event_id`s are unique within the bundle.
-- A hop (the `hop` value, `null` included) has at most one `hop_run`, one `hop_steps` (schema 0.2) and one `hop_result`. A second valid event of one of these types for the same hop is an error that names both lines, such as `events.jsonl line 4: hop_run of hop 1 repeats line 3`. This holds in both schema versions, and a `reconstructed` event is no exception. The producer's `hop_close.py` writes one of each per hop and replaces them when rerun. No other event type is limited this way.
+- A hop (the `hop` value, `null` included) has at most one `brief`, one `hop_run`, one `hop_steps` (schema 0.2) and one `hop_result`. A second valid event of one of these types for the same hop is an error that names both lines, such as `events.jsonl line 4: hop_run of hop 1 repeats line 3`. This holds in both schema versions, and a `reconstructed` event is no exception. The producer's exporter requires exactly one `brief` per hop, and its `hop_close.py` writes one of each of the other three and replaces them when rerun. No other event type is limited this way.
 - The line count equals `event_count`, and the per-type counts equal `events_by_type`.
 
 ### (c) Completeness

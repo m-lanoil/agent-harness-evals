@@ -18,7 +18,7 @@ RECORDED_STATUSES = ("missing", "changed", "not_text")
 # task-level and, like gate, is ordered only by task_opened first and archived last.
 HOP_ORDERED = ("hop_run", "hop_steps", "hop_result")
 # A hop has at most one of each of these, whatever its fidelity.
-ONCE_PER_HOP = ("hop_run", "hop_steps", "hop_result")
+ONCE_PER_HOP = ("brief", "hop_run", "hop_steps", "hop_result")
 REF_SUFFIX = "_ref"
 REF_KEYS = {"path", "sha256"}
 RECONSTRUCTED = "reconstructed"

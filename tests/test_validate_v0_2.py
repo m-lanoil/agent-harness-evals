@@ -209,9 +209,9 @@ def test_hop_steps_need_not_follow_its_hop_run(make_bundle_v0_2, events_v0_2):
     assert check_bundle(make_bundle_v0_2(events_v0_2)).problems == []
 
 
-# --- (b) one hop_run, hop_steps and hop_result per hop ------------------------
+# --- (b) one brief, hop_run, hop_steps and hop_result per hop -----------------
 
-@pytest.mark.parametrize("index,name", [(2, "hop_run"), (3, "hop_steps"), (4, "hop_result")])
+@pytest.mark.parametrize("index,name", [(1, "brief"), (2, "hop_run"), (3, "hop_steps"), (4, "hop_result")])
 def test_a_second_0_2_hop_event_of_a_hop_is_an_error(make_bundle_v0_2, events_v0_2, index, name):
     events_v0_2.insert(index + 1, clone(events_v0_2[index], "again"))
     folder = make_bundle_v0_2(events_v0_2)

@@ -138,7 +138,7 @@ def test_event_ids_are_unique(make_bundle, events):
     assert f"events.jsonl line 6: event_id {events[4]['event_id']} repeats line 5" in found
 
 
-@pytest.mark.parametrize("index,name", [(2, "hop_run"), (3, "hop_result")])
+@pytest.mark.parametrize("index,name", [(1, "brief"), (2, "hop_run"), (3, "hop_result")])
 def test_a_second_hop_event_of_a_hop_is_an_error(make_bundle, events, index, name):
     events.insert(index + 1, clone(events[index], "again"))
     folder = make_bundle(events)
