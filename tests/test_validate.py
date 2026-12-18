@@ -110,9 +110,16 @@ def test_event_failing_the_schema_names_line_and_field(make_bundle, events):
 
 
 def test_event_with_unknown_schema_version_is_named(make_bundle, events):
-    events[2]["schema_version"] = "0.2"
-    assert ("events.jsonl line 3: unknown schema_version '0.2' (known: 0.1)"
+    events[2]["schema_version"] = "0.9"
+    assert ("events.jsonl line 3: unknown schema_version '0.9' (known: 0.1, 0.2)"
             in errors(check_bundle(make_bundle(events))))
+
+
+def test_event_of_another_known_version_than_the_manifest_is_an_error(make_bundle, events):
+    # a gate's data is the same in 0.1 and 0.2, so this event passes the 0.2 schema
+    events[4]["schema_version"] = "0.2"
+    check = check_bundle(make_bundle(events))
+    assert errors(check) == ["events.jsonl line 5: schema_version '0.2' is not the manifest's '0.1'"]
 
 
 def test_event_without_schema_version(make_bundle, events):

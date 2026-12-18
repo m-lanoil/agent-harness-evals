@@ -14,7 +14,11 @@ EVENTS = "events.jsonl"
 ARTIFACTS = "artifacts"
 EXPORTED = "exported"
 RECORDED_STATUSES = ("missing", "changed", "not_text")
-HOP_ORDERED = ("hop_run", "hop_result")
+# Per hop, these come after that hop's first brief. orchestrator_run (hop always null) is
+# task-level and, like gate, is ordered only by task_opened first and archived last.
+HOP_ORDERED = ("hop_run", "hop_steps", "hop_result")
+REF_SUFFIX = "_ref"
+REF_KEYS = {"path", "sha256"}
 RECONSTRUCTED = "reconstructed"
 HEX = "0123456789abcdef"
 
@@ -103,6 +107,31 @@ def artifact_name(value):
     if len(parts) == 2 and parts[0] == ARTIFACTS and is_sha256(parts[1]):
         return parts[1]
     return None
+
+
+def is_ref(value):
+    """Whether value has the shape of a ref object: exactly path and sha256."""
+    return isinstance(value, dict) and set(value) == REF_KEYS
+
+
+def find_refs(value, prefix=""):
+    """[(field, ref)] for every non-null *_ref in value, at any depth, in sorted key order.
+
+    field is the key itself at the top level ("brief_ref"), and below it the path of keys
+    and list positions that leads to it ("outer.items[2].inner_ref"). A *_ref key whose
+    value is null, or is not shaped like a ref, is not a ref; its value is searched further."""
+    found = []
+    if isinstance(value, dict):
+        for key, item in sorted(value.items()):
+            field = f"{prefix}.{key}" if prefix else key
+            if key.endswith(REF_SUFFIX) and is_ref(item):
+                found.append((field, item))
+            else:
+                found.extend(find_refs(item, field))
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            found.extend(find_refs(item, f"{prefix}[{index}]"))
+    return found
 
 
 def event_problems(event):
@@ -229,7 +258,8 @@ def read_event_lines(check):
 
 
 def check_events(check, lines, fields):
-    """Parse and validate every line; check task_id, unique event_ids and the counts."""
+    """Parse and validate every line; check task_id, schema_version, unique event_ids and
+    the counts."""
     seen = {}
     counts = {}
     for number, text in lines:
@@ -251,6 +281,9 @@ def check_events(check, lines, fields):
             continue
         if fields["task_id"] is not None and event["task_id"] != fields["task_id"]:
             check.error(f"{where}: task_id {event['task_id']!r} is not the manifest's {fields['task_id']!r}")
+        version = fields["schema_version"]
+        if version is not None and event["schema_version"] != version:
+            check.error(f"{where}: schema_version {event['schema_version']!r} is not the manifest's {version!r}")
         event_id = event["event_id"]
         if event_id in seen:
             check.error(f"{where}: event_id {event_id} repeats line {seen[event_id]}")
@@ -333,13 +366,12 @@ def check_artifact_map(check, entries):
 
 
 def check_refs(check, mapped):
-    """Every *_ref of every valid event must be in the artifact map."""
+    """Every non-null *_ref of every valid event, at any depth of its data, must be in the
+    artifact map."""
     if mapped is None:
         return
     for number, event in check.events:
-        for field, value in sorted(event["data"].items()):
-            if not field.endswith("_ref") or not isinstance(value, dict):
-                continue
+        for field, value in find_refs(event["data"]):
             key = (value["path"], value["sha256"])
             if key not in mapped:
                 check.error(f"{EVENTS} line {number}: {field} {value['path']} "
@@ -362,8 +394,9 @@ def report_order(check, text, involved):
 
 
 def check_order(check):
-    """task_opened first; per hop, the first brief before that hop's hop_run and hop_result;
-    archived, if present, last. File order; only events that passed the schema count."""
+    """task_opened first; per hop, the first brief before that hop's hop_run, hop_steps and
+    hop_result; archived, if present, last. File order; only events that passed the schema
+    count."""
     events = check.events
     if not events:
         return

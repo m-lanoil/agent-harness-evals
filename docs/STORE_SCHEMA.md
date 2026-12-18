@@ -6,6 +6,8 @@ The store is **derived data**. `python src/cli.py rebuild <bundles_dir>` deletes
 
 Every event is keyed by its `event_id`. Cite `event_id`s, not line numbers or row ids: line numbers are positions within one export, and an `event_id` holds across exports and rebuilds.
 
+The store holds bundles of schema 0.1 and 0.2 side by side, in the same tables. A bundle has one schema version (see `docs/BUNDLE_CHECKS.md`), and every event row carries its own `schema_version`. Schema 0.2 added no table and no column: its new events and fields live in `events.data` like all others. The store format stays `1`.
+
 ## Tables
 
 ### `meta`
@@ -19,7 +21,7 @@ Every event is keyed by its `event_id`. Cite `event_id`s, not line numbers or ro
 |---|---|---|
 | `task_id` | TEXT PK | The manifest's `task_id`. |
 | `bundle_format` | INTEGER | Manifest `bundle_format` (not checked). |
-| `schema_version` | TEXT | Manifest `schema_version`. |
+| `schema_version` | TEXT | Manifest `schema_version` (`0.1` or `0.2`). Every event of the bundle has the same one. |
 | `topic` | TEXT | Manifest `topic`. |
 | `exported_at` | TEXT | Manifest `exported_at` (UTC, ISO 8601). |
 | `harness_commit` | TEXT | Manifest `harness_commit`: the producing repo's commit at export. |
@@ -37,13 +39,17 @@ Every event is keyed by its `event_id`. Cite `event_id`s, not line numbers or ro
 | `event_id` | TEXT PK | The event's id. |
 | `task_id` | TEXT | Joins to `bundles.task_id`. |
 | `line` | INTEGER | 1-based line in `events.jsonl` (export order). |
-| `schema_version` | TEXT | The event's `schema_version`. |
-| `event` | TEXT | `task_opened`, `brief`, `hop_run`, `hop_result`, `gate`, `correction`, `rule_change`, `outcome`, `archived` (v0.1). |
-| `hop` | INTEGER | Hop number, NULL for task-level events. |
+| `schema_version` | TEXT | The event's `schema_version`. It tells which schema file defines `data`. |
+| `event` | TEXT | `task_opened`, `brief`, `hop_run`, `hop_result`, `gate`, `correction`, `rule_change`, `outcome`, `archived` (v0.1 and v0.2); `hop_steps`, `orchestrator_run` (v0.2 only). |
+| `hop` | INTEGER | Hop number, NULL for task-level events. Always set for `hop_steps`, always NULL for `orchestrator_run`. |
 | `ts` | TEXT | Event time as written (UTC; `Z` or `+00:00`; fractional seconds possible). Compare as times, not text, when precision differs. |
 | `harness_commit`, `harness_dirty` | TEXT, INTEGER | Event header values (`harness_dirty` 0/1). |
 | `mode`, `source`, `fidelity` | TEXT | Event header values. `fidelity` is `recorded` or `reconstructed`. |
-| `data` | TEXT (JSON) | The event's `data` object, sorted keys, no spaces. Field meanings are in `contracts/trace.v0.1.schema.json`. |
+| `data` | TEXT (JSON) | The event's `data` object, sorted keys, no spaces. Field meanings are in the schema of the row's `schema_version`: `contracts/trace.v0.1.schema.json` or `contracts/trace.v0.2.schema.json`. |
+
+Fix counts differ by version, in `data` of `correction` and `outcome` events. Schema 0.1 has `claims_fixed` (a count or null in a correction; a band `0`, `1-3`, `4+` or a count in an outcome). Schema 0.2 has instead `unsupported_claims_fixed`, `deliverable_faults_fixed` and `process_errors_fixed`, each a count or null. An event carries only its own version's fields. They are stored as written and never converted: the 0.1 count mixes the kinds that 0.2 splits, so it cannot be divided among them, and adding the three would give a number that 0.1 events never recorded.
+
+Schema 0.2 also adds `context` to `hop_run`, `checks` to `hop_result`, and `fault_at` and `needed_info_at` to `correction`. A `hop_steps` event's `data` is a step list. An `orchestrator_run` event's `data` has the fields of a `hop_run` plus a `step_list`. All of these stay inside `data`.
 
 ### `artifacts`: one row per exported artifact
 | Column | Type | Meaning |
@@ -56,7 +62,7 @@ Every event is keyed by its `event_id`. Cite `event_id`s, not line numbers or ro
 | Column | Type | Meaning |
 |---|---|---|
 | `event_id` | TEXT | Joins to `events.event_id`. |
-| `field` | TEXT | The ref field, e.g. `brief_ref`, `deliverable_ref`, `before_ref`. |
+| `field` | TEXT | The ref field, e.g. `brief_ref`, `deliverable_ref`, `before_ref`. A ref nested below the top of `data` would be named by its key path, e.g. `outer.items[2].inner_ref`; neither schema 0.1 nor 0.2 has one. |
 | `path` | TEXT | The ref's path (repo-relative or `<redacted-path>`). |
 | `sha256` | TEXT | The ref's sha256 (the original file, before cleaning). |
 | `status` | TEXT | Manifest status: `exported`, `missing`, `changed` or `not_text`. |
@@ -95,6 +101,18 @@ WHERE task_id = ? AND event = 'gate' ORDER BY line
 ```
 
 `data` is JSON text: `{"decision": ..., "gate": ..., "note": ...}`. Parse it with `json.loads` in Python.
+
+**Orchestrator sessions of one task** (schema 0.2; parameter: task_id):
+
+```sql
+SELECT line, event_id, ts,
+       json_extract(data, '$.cost_usd') AS cost_usd,
+       json_extract(data, '$.step_list.step_count') AS step_count,
+       json_type(data, '$.step_list.complete') AS complete
+FROM events WHERE task_id = ? AND event = 'orchestrator_run' ORDER BY line
+```
+
+`complete` is `'true'` or `'false'`. A 0.1 task has no rows.
 
 **Worker of each hop_run** (one join):
 

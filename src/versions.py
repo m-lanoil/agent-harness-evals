@@ -13,6 +13,7 @@ CONTRACTS_DIR = Path(__file__).resolve().parents[1] / "contracts"
 
 SCHEMA_FILES = {
     "0.1": "trace.v0.1.schema.json",
+    "0.2": "trace.v0.2.schema.json",
 }
 
 _validators = {}

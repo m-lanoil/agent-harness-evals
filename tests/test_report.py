@@ -159,8 +159,15 @@ def test_gates_by_decision(make_bundle, tmp_path):
 def test_corrections_and_outcome(make_bundle, tmp_path):
     task = built(store_with(tmp_path, make_bundle))["tasks"][0]
     assert [c["event_id"] for c in task["corrections"]] == ids(12, 13)
-    assert task["claims_fixed"] == {"value": 2, "known": 1, "null": 1}
-    assert task["outcomes"] == [{"event_id": ids(14)[0], "date": "2026-12-01", "claims_fixed": "1-3"}]
+    assert [c["counts"] for c in task["corrections"]] == [{"claims_fixed": 2}, {"claims_fixed": None}]
+    assert task["fixed"] == {
+        "claims_fixed": {"value": 2, "known": 1, "null": 1},
+        # schema 0.1 events do not carry the 0.2 counts: nothing, not unknown
+        "unsupported_claims_fixed": {"value": None, "known": 0, "null": 0},
+        "deliverable_faults_fixed": {"value": None, "known": 0, "null": 0},
+        "process_errors_fixed": {"value": None, "known": 0, "null": 0},
+    }
+    assert task["outcomes"] == [{"event_id": ids(14)[0], "date": "2026-12-01", "counts": {"claims_fixed": "1-3"}}]
 
 
 def test_per_worker_totals(make_bundle, tmp_path):
@@ -261,7 +268,11 @@ def test_figure_queries_for_gates_corrections_and_outcomes(make_bundle, tmp_path
     assert id_set(gates["approved"]["event_ids"]) == set(ids(8, 10))
     corrections = figure(db, "task_correction_totals", TASK)[0]
     assert (corrections["corrections"], corrections["claims_fixed"], corrections["claims_fixed_known"]) == (2, 2, 1)
-    assert [(r["event_id"], r["claims_fixed"]) for r in figure(db, "task_outcomes", TASK)] == [(ids(14)[0], "1-3")]
+    assert corrections["claims_fixed_events"] == 2
+    for field in ("unsupported_claims_fixed", "deliverable_faults_fixed", "process_errors_fixed"):
+        assert (corrections[f"{field}_events"], corrections[field], corrections[f"{field}_known"]) == (0, None, 0)
+    outcomes = figure(db, "task_outcomes", TASK)
+    assert [(r["event_id"], r["schema_version"], r["claims_fixed"]) for r in outcomes] == [(ids(14)[0], "0.1", "1-3")]
 
 
 def test_figure_queries_per_worker(make_bundle, tmp_path):
@@ -288,7 +299,9 @@ def test_report_text_shows_every_figure_with_its_ids(make_bundle, tmp_path):
     assert f"tokens recorded for 2 of 3 hop runs; unknown for `{ids(7)[0]}`" in text
     assert "4 gates: 2 approved, 1 revised, 1 rejected. 2 at a hop, 2 task-level." in text
     assert "2 corrections. Claims fixed, added up: 2 (1 of 2 known)." in text
+    assert "| event_id | Hop | Claims fixed |" in text
     assert "| `1-3` |" in text
+    assert "Unsupported claims fixed" not in text.split("### Corrections")[1]
     assert "| researcher | 1 | 0.25 | 7 | 5 | unknown (0 of 1 known) | 89.5 | highest 9.50 |" in text
 
 

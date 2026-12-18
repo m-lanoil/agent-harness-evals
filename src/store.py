@@ -83,6 +83,13 @@ EXAMPLE_QUERIES = {
         "SELECT line, event_id, hop, ts, data FROM events "
         "WHERE task_id = ? AND event = 'gate' ORDER BY line"
     ),
+    "orchestrator_runs_of_task": (
+        "SELECT line, event_id, ts, "
+        "json_extract(data, '$.cost_usd') AS cost_usd, "
+        "json_extract(data, '$.step_list.step_count') AS step_count, "
+        "json_type(data, '$.step_list.complete') AS complete "
+        "FROM events WHERE task_id = ? AND event = 'orchestrator_run' ORDER BY line"
+    ),
 }
 
 REPORT_QUERIES = {
@@ -104,6 +111,9 @@ REPORT_QUERIES = {
 # The report's figures recomputed in SQL, for docs/QUERYING.md. The task_* queries take one
 # parameter, a task_id; the worker_* queries cover every task. The report itself does its
 # arithmetic in src/report.py; tests/test_report.py checks that these agree with it.
+# Schema 0.1 claims_fixed and the three schema 0.2 counts that replace it are separate
+# columns: no query adds one kind to the other. A *_events column counts the events that
+# carry the field at all (json_type is NULL only when the field is absent).
 FIGURE_QUERIES = {
     "task_hop_runs": """
 SELECT e.hop, w.worker, e.fidelity, e.event_id,
@@ -166,15 +176,28 @@ GROUP BY json_extract(data, '$.decision')
 ORDER BY json_extract(data, '$.decision')""",
     "task_correction_totals": """
 SELECT count(*) AS corrections,
+       count(json_type(data, '$.claims_fixed')) AS claims_fixed_events,
        sum(json_extract(data, '$.claims_fixed')) AS claims_fixed,
        count(json_extract(data, '$.claims_fixed')) AS claims_fixed_known,
+       count(json_type(data, '$.unsupported_claims_fixed')) AS unsupported_claims_fixed_events,
+       sum(json_extract(data, '$.unsupported_claims_fixed')) AS unsupported_claims_fixed,
+       count(json_extract(data, '$.unsupported_claims_fixed')) AS unsupported_claims_fixed_known,
+       count(json_type(data, '$.deliverable_faults_fixed')) AS deliverable_faults_fixed_events,
+       sum(json_extract(data, '$.deliverable_faults_fixed')) AS deliverable_faults_fixed,
+       count(json_extract(data, '$.deliverable_faults_fixed')) AS deliverable_faults_fixed_known,
+       count(json_type(data, '$.process_errors_fixed')) AS process_errors_fixed_events,
+       sum(json_extract(data, '$.process_errors_fixed')) AS process_errors_fixed,
+       count(json_extract(data, '$.process_errors_fixed')) AS process_errors_fixed_known,
        group_concat(event_id, ', ') AS event_ids
 FROM events
 WHERE task_id = ? AND event = 'correction'""",
     "task_outcomes": """
-SELECT event_id,
+SELECT event_id, schema_version,
        json_extract(data, '$.date') AS date,
-       json_extract(data, '$.claims_fixed') AS claims_fixed
+       json_extract(data, '$.claims_fixed') AS claims_fixed,
+       json_extract(data, '$.unsupported_claims_fixed') AS unsupported_claims_fixed,
+       json_extract(data, '$.deliverable_faults_fixed') AS deliverable_faults_fixed,
+       json_extract(data, '$.process_errors_fixed') AS process_errors_fixed
 FROM events
 WHERE task_id = ? AND event = 'outcome'
 ORDER BY line""",

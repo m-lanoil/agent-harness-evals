@@ -38,7 +38,7 @@ The manifest has no schema. Its layout is defined by the producer's exporter (`s
 
 | Field | Type | Used for |
 |---|---|---|
-| `schema_version` | string with an entry in the version table (`src/versions.py`) | An unknown version is an error that names it. |
+| `schema_version` | string with an entry in the version table (`src/versions.py`: `0.1`, `0.2`) | An unknown version is an error that names it. Every event's `schema_version` must equal it. |
 | `task_id` | non-empty string | Every event's `task_id` must equal it. It is also the store key of the bundle. |
 | `event_count` | integer ≥ 0 | Must equal the number of lines in `events.jsonl`. |
 | `events_by_type` | object of event name → integer ≥ 0 | Must equal the count of each `event` value in `events.jsonl`. |
@@ -65,6 +65,7 @@ An artifact map entry:
 - `events.jsonl` exists and is UTF-8. Lines are split on `\n` only, and one final newline is allowed.
 - Every line is non-empty, parses as JSON and validates against the schema of its own `schema_version`. A line with no `schema_version`, or one not in the version table, is an error that names it.
 - Every valid event's `task_id` equals the manifest's.
+- Every valid event's `schema_version` equals the manifest's. A bundle is exported under one schema version, so an event of another version, even a known one that passes its own schema, is an error that names both versions. (No earlier rule covered this; it was added with schema 0.2.) It is not checked when the manifest's own `schema_version` is missing or unknown, which is already an error.
 - `event_id`s are unique within the bundle.
 - The line count equals `event_count`, and the per-type counts equal `events_by_type`.
 
@@ -72,7 +73,9 @@ An artifact map entry:
 - Every `exported` entry names `artifacts/<sha256>`. The file exists, its sha256 equals its name, and it decodes as UTF-8 (the store keeps the text).
 - An entry with status `missing`, `changed` or `not_text` must have `artifact: null`. It is **recorded**, not an error: it is printed as `recorded:` and stored in `refs.status`.
 - An unknown status, a malformed entry, or the same (path, sha256) listed twice is an error.
-- Every `*_ref` object in an event's `data` (a `null` ref is skipped) must appear in the map as (path, sha256).
+- Every `*_ref` object in an event's `data`, at any depth, must appear in the map as (path, sha256). A `null` ref is skipped. A ref is a key ending in `_ref` whose value is an object with exactly `path` and `sha256`. Nested objects and lists are searched, so a ref inside a nested object is checked like a top-level one; its `field` (in the output and in `refs.field`) is the path of keys leading to it, such as `outer.items[2].inner_ref`. A top-level ref keeps its plain name, such as `brief_ref`.
+- The refs today: schema 0.1 and 0.2 have the same six, all at the top of `data`: `brief_ref` and `output_ref` (brief), `deliverable_ref` and `self_critique_ref` (hop_result), `before_ref` and `after_ref` (correction). Neither schema has a nested `*_ref`.
+- Not refs: in schema 0.2 the `added` and `changed` entries of a step's `changes` (in `hop_steps` and `orchestrator_run`) also hold `path` and `sha256`, but they record a file's state after a step, are not exported, and are not under a `*_ref` key. They are not checked against the map.
 - A file in `artifacts/` that no map entry names is a **warning**.
 
 ### (d) Ordering
@@ -80,9 +83,15 @@ An artifact map entry:
 These checks use file order and count only events that passed the schema.
 
 - `task_opened` is the first event. Every `task_opened` elsewhere is a problem, and so is a bundle with no `task_opened`.
-- Per hop (the `hop` value, `null` included), the first `brief` comes before every `hop_run` and `hop_result` of that hop. A `hop_run` or `hop_result` whose hop has no `brief` is a problem.
+- Per hop (the `hop` value, `null` included), the first `brief` comes before every `hop_run`, `hop_steps` (schema 0.2) and `hop_result` of that hop. A `hop_run`, `hop_steps` or `hop_result` whose hop has no `brief` is a problem.
+- `orchestrator_run` (schema 0.2) is task-level: its `hop` is always `null`. Like a gate, it is ordered only by the two task-wide rules: after `task_opened` and before `archived`. It is not tied to any hop or brief.
 - `archived`, if present, is the last event.
-- Nothing else is ordered. `outcome` need not be last; a `correction` may follow it. Hops may interleave, and gates may come anywhere.
+- Nothing else is ordered. `outcome` need not be last; a `correction` may follow it. Hops may interleave, and gates and orchestrator runs may come anywhere between `task_opened` and `archived`. Within a hop, `hop_run`, `hop_steps` and `hop_result` are not ordered against each other.
+
+Where the schema 0.2 rules come from:
+- From the schema: `hop_steps` must have an integer `hop` and `orchestrator_run` a `null` one, so the first is a per-hop event and the second a task-level one. The schema states no order between events.
+- From the first 0.2 bundle: each hop's one `hop_steps` follows that hop's brief, so it gets the same brief-first rule as `hop_run`. The `orchestrator_run` events sit between hops and inside them, such as one between hop 5's brief and its `hop_run`, so no order is set for them beyond the task-wide rules.
+- Not made a rule: in that bundle `hop_steps` follows its `hop_run` directly and carries the same `ts`. The exporter sorts by `ts`, so the order of the two depends on how it breaks the tie, and one bundle does not settle it.
 
 An ordering problem that involves an event with `fidelity: reconstructed` is a **warning**. Otherwise it is an **error**. The events involved are: the misplaced event and the first event (task_opened); the hop event and that hop's first brief; the archived event and every event after it.
 
