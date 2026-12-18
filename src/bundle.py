@@ -17,6 +17,8 @@ RECORDED_STATUSES = ("missing", "changed", "not_text")
 # Per hop, these come after that hop's first brief. orchestrator_run (hop always null) is
 # task-level and, like gate, is ordered only by task_opened first and archived last.
 HOP_ORDERED = ("hop_run", "hop_steps", "hop_result")
+# A hop has at most one of each of these, whatever its fidelity.
+ONCE_PER_HOP = ("hop_run", "hop_steps", "hop_result")
 REF_SUFFIX = "_ref"
 REF_KEYS = {"path", "sha256"}
 RECONSTRUCTED = "reconstructed"
@@ -258,9 +260,10 @@ def read_event_lines(check):
 
 
 def check_events(check, lines, fields):
-    """Parse and validate every line; check task_id, schema_version, unique event_ids and
-    the counts."""
+    """Parse and validate every line; check task_id, schema_version, unique event_ids, one
+    event per hop of each ONCE_PER_HOP type, and the counts."""
     seen = {}
+    seen_in_hop = {}
     counts = {}
     for number, text in lines:
         where = f"{EVENTS} line {number}"
@@ -289,6 +292,12 @@ def check_events(check, lines, fields):
             check.error(f"{where}: event_id {event_id} repeats line {seen[event_id]}")
             continue
         seen[event_id] = number
+        name, hop = event["event"], event["hop"]
+        if name in ONCE_PER_HOP:
+            first = seen_in_hop.setdefault((name, hop), number)
+            if first != number:
+                shown = "null" if hop is None else hop
+                check.error(f"{where}: {name} of hop {shown} repeats line {first}")
         check.events.append((number, event))
 
     expected = fields["event_count"]

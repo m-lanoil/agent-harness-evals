@@ -138,6 +138,30 @@ def test_event_ids_are_unique(make_bundle, events):
     assert f"events.jsonl line 6: event_id {events[4]['event_id']} repeats line 5" in found
 
 
+@pytest.mark.parametrize("index,name", [(2, "hop_run"), (3, "hop_result")])
+def test_a_second_hop_event_of_a_hop_is_an_error(make_bundle, events, index, name):
+    events.insert(index + 1, clone(events[index], "again"))
+    folder = make_bundle(events)
+    assert errors(check_bundle(folder)) == [
+        f"events.jsonl line {index + 2}: {name} of hop 1 repeats line {index + 1}"]
+    assert validate(folder) == 1
+
+
+def test_a_second_reconstructed_hop_run_is_an_error_not_a_warning(make_bundle, events):
+    events[2]["fidelity"] = "reconstructed"
+    events.insert(3, clone(events[2], "again"))
+    check = check_bundle(make_bundle(events))
+    assert errors(check) == ["events.jsonl line 4: hop_run of hop 1 repeats line 3"]
+    assert warnings(check) == []
+
+
+def test_a_null_hop_has_one_hop_run_too(make_bundle, events):
+    events[2]["hop"] = None
+    events.insert(3, clone(events[2], "again"))
+    found = errors(check_bundle(make_bundle(events)))
+    assert "events.jsonl line 4: hop_run of hop null repeats line 3" in found
+
+
 def test_event_count_must_match(make_bundle):
     found = errors(check_bundle(make_bundle(manifest_changes={"event_count": 10})))
     assert "events.jsonl has 9 line(s); the manifest's event_count is 10" in found
@@ -268,9 +292,8 @@ def test_ordering_is_per_hop_and_outcome_need_not_be_last(make_bundle, events):
     brief_2 = clone(brief, "h2", hop=2)
     hop_run_2 = clone(hop_run, "h2", hop=2)
     hop_result_2 = clone(hop_result, "h2", hop=2)
-    late_hop_run_1 = clone(hop_run, "late", fidelity="reconstructed")
     hop_run["fidelity"] = "reconstructed"
-    ordered = [task_opened, brief, brief_2, hop_run_2, hop_result_2, hop_run, hop_result,
-               gate, rule_change, outcome, correction, late_hop_run_1]
+    ordered = [task_opened, brief, brief_2, hop_run_2, hop_result_2, hop_result,
+               gate, rule_change, outcome, correction, hop_run]
     check = check_bundle(make_bundle(ordered))
     assert check.problems == []
