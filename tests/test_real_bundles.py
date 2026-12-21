@@ -38,6 +38,9 @@ def test_known_bundles_have_the_expected_counts():
             check = check_bundle(folder)
             assert len(check.events) == KNOWN[folder.name]["events"], folder.name
             assert len(check.texts) == KNOWN[folder.name]["artifacts"], folder.name
+            version = KNOWN[folder.name].get("schema_version", "0.1")
+            assert check.manifest["schema_version"] == version, folder.name
+            assert {event["schema_version"] for _, event in check.events} == {version}, folder.name
 
 
 def test_rebuild_loads_every_event_and_is_repeatable(tmp_path):
@@ -102,7 +105,9 @@ def test_report_gives_the_known_totals(tmp_path):
         assert {d: len(ids) for d, ids in task["gates"]["by_decision"].items()} == known["gates"], task_id
         assert task["hop_gates"] == known["hop_gates"], task_id
         assert len(task["corrections"]) == known["corrections"], task_id
-        assert [o["claims_fixed"] for o in task["outcomes"]] == known["outcome_bands"], task_id
+        assert [o["counts"] for o in task["outcomes"]] == known["outcome_counts"], task_id
+        for field, value in known.get("fixed", {}).items():
+            assert task["fixed"][field]["value"] == value, (task_id, field)
         assert {run["worker"] for run in task["runs"]} == {"developer"}, task_id
 
 
@@ -120,6 +125,10 @@ def test_figure_queries_give_the_known_totals(tmp_path):
                 assert totals[f"{field}_known"] == totals["hop_runs"] - len(known["null_hop_runs"])
             unknown = opened.query(store.FIGURE_QUERIES["task_tokens_unknown"], (task_id,))
             assert [row["event_id"] for row in unknown] == known["null_hop_runs"], task_id
+            corrections = opened.query(store.FIGURE_QUERIES["task_correction_totals"], (task_id,))[0]
+            assert corrections["corrections"] == known["corrections"], task_id
+            for field, value in known.get("fixed", {}).items():
+                assert corrections[field] == value, (task_id, field)
 
 
 def test_report_command_runs_on_the_real_store(tmp_path):
@@ -129,3 +138,12 @@ def test_report_command_runs_on_the_real_store(tmp_path):
     text = out.read_text(encoding="utf-8")
     for task_id in known_tasks(db):
         assert f"## Task `{task_id}`" in text
+
+
+def test_store_holds_bundles_of_both_versions(tmp_path):
+    db = rebuilt_store(tmp_path)
+    with store.Store(db) as opened:
+        versions = {row["schema_version"] for row in opened.query("SELECT schema_version FROM bundles")}
+        stored = {row["task_id"] for row in opened.query("SELECT task_id FROM bundles")}
+    expected = {KNOWN[task_id].get("schema_version", "0.1") for task_id in KNOWN if task_id in stored}
+    assert expected <= versions

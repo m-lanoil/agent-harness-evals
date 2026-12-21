@@ -1,7 +1,9 @@
 """Synthetic bundles for the tests, built from the pinned valid fixture.
 
 No text from a real bundle is used: events come from
-contracts/fixtures/valid/one_of_each_event.jsonl and artifact texts are generated here.
+contracts/fixtures/valid/one_of_each_event.jsonl (schema 0.1) or
+contracts/fixtures/v0.2/valid/one_of_each_event.jsonl (schema 0.2), and artifact texts are
+generated here.
 """
 import hashlib
 import json
@@ -12,12 +14,17 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 FIXTURES = REPO / "contracts" / "fixtures"
 TASK_ID = "example-task"
+VALID_DIRS = {"0.1": FIXTURES / "valid", "0.2": FIXTURES / "v0.2" / "valid"}
 
 
-def fixture_events():
-    """Fresh copies of the 9 events of one_of_each_event.jsonl, in file order:
-    task_opened, brief, hop_run, hop_result, gate, correction, rule_change, outcome, archived."""
-    text = (FIXTURES / "valid" / "one_of_each_event.jsonl").read_text(encoding="utf-8")
+def fixture_events(version="0.1"):
+    """Fresh copies of the events of one_of_each_event.jsonl of a schema version, in file order.
+
+    0.1 (9 events): task_opened, brief, hop_run, hop_result, gate, correction, rule_change,
+    outcome, archived.
+    0.2 (11 events): task_opened, brief, hop_run, hop_steps, hop_result, orchestrator_run,
+    gate, correction, rule_change, outcome, archived."""
+    text = (VALID_DIRS[version] / "one_of_each_event.jsonl").read_text(encoding="utf-8")
     return [json.loads(line) for line in text.split("\n") if line.strip()]
 
 
@@ -102,6 +109,11 @@ def events():
 
 
 @pytest.fixture
+def events_v0_2():
+    return fixture_events("0.2")
+
+
+@pytest.fixture
 def bundles_dir(tmp_path):
     folder = tmp_path / "bundles"
     folder.mkdir()
@@ -132,4 +144,15 @@ def make_bundle(bundles_dir):
         events = fixture_events() if events is None else events
         name = name or (events[0]["task_id"] if events else TASK_ID)
         return write_bundle((parent or bundles_dir) / name, events, **options)
+    return make
+
+
+@pytest.fixture
+def make_bundle_v0_2(make_bundle):
+    """make_bundle for schema 0.2: events default to the 0.2 fixture, and the manifest's
+    schema_version is 0.2 unless manifest_changes sets it."""
+    def make(events=None, name=None, parent=None, manifest_changes=None, **options):
+        events = fixture_events("0.2") if events is None else events
+        changes = {"schema_version": "0.2", **(manifest_changes or {})}
+        return make_bundle(events, name, parent, manifest_changes=changes, **options)
     return make

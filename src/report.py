@@ -4,6 +4,11 @@ Figures come from the hop_run, gate, correction and outcome events in the store.
 worker of a hop is the worker named in that hop's brief (the hop_workers table). A null
 value is unknown, not zero: totals add only the known values and say how many they cover.
 Every figure is printed next to the event_ids it was computed from.
+
+Corrections and outcomes carry fix counts that differ by schema version: schema 0.1 has
+claims_fixed, schema 0.2 has unsupported_claims_fixed, deliverable_faults_fixed and
+process_errors_fixed. Each is kept, totalled and shown on its own, only for the events that
+carry it; one is never converted into another.
 """
 import store
 
@@ -22,6 +27,15 @@ TOKEN_FIELDS = (
     ("cache_creation", "Cache creation"),
 )
 DECISIONS = ("approved", "revised", "rejected")
+# Fix counts of correction and outcome events. claims_fixed is schema 0.1; the other three
+# are schema 0.2, which splits the kinds that claims_fixed mixes.
+FIX_COUNTS = (
+    ("claims_fixed", "Claims fixed"),
+    ("unsupported_claims_fixed", "Unsupported claims fixed"),
+    ("deliverable_faults_fixed", "Deliverable faults fixed"),
+    ("process_errors_fixed", "Process errors fixed"),
+)
+NOT_CARRIED = "—"
 NO_BRIEF = "(no brief)"
 NO_HOP = "(no hop)"
 
@@ -46,14 +60,8 @@ def total(values, how="sum"):
 
 
 def worker_index(rows):
-    """{(task_id, hop): worker} from hop_workers rows. Two briefs naming different workers
-    for one hop give "a + b"."""
-    found = {}
-    for row in rows:
-        names = found.setdefault((row["task_id"], row["hop"]), [])
-        if row["worker"] not in names:
-            names.append(row["worker"])
-    return {key: " + ".join(sorted(names)) for key, names in found.items()}
+    """{(task_id, hop): worker} from hop_workers rows. validate allows one brief per hop."""
+    return {(row["task_id"], row["hop"]): row["worker"] for row in rows}
 
 
 def worker_of(workers, task_id, hop):
@@ -111,6 +119,22 @@ def summarise_runs(runs):
     }
 
 
+def fix_counts(data):
+    """{field: value} for the FIX_COUNTS fields that data carries, as written."""
+    return {field: data[field] for field, _ in FIX_COUNTS if field in data}
+
+
+def fix_totals(corrections):
+    """{field: total} per FIX_COUNTS field, over only the corrections that carry it."""
+    return {field: total([c["counts"][field] for c in corrections if field in c["counts"]])
+            for field, _ in FIX_COUNTS}
+
+
+def carried_fields(rows):
+    """The FIX_COUNTS entries that at least one row carries, in FIX_COUNTS order."""
+    return [(field, label) for field, label in FIX_COUNTS if any(field in r["counts"] for r in rows)]
+
+
 def summarise_gates(gates):
     """{"count", "by_decision": {decision: [event_ids]}}, with every decision in DECISIONS."""
     by_decision = {decision: [] for decision in DECISIONS}
@@ -142,13 +166,13 @@ def build(inputs):
             task["corrections"].append({
                 "event_id": event["event_id"],
                 "hop": event["hop"],
-                "claims_fixed": data["claims_fixed"],
+                "counts": fix_counts(data),
             })
         elif event["event"] == "outcome":
             task["outcomes"].append({
                 "event_id": event["event_id"],
                 "date": data["date"],
-                "claims_fixed": data["claims_fixed"],
+                "counts": fix_counts(data),
             })
 
     report_tasks = []
@@ -164,7 +188,7 @@ def build(inputs):
             "gates": summarise_gates(task["gates"]),
             "hop_gates": sum(1 for gate in task["gates"] if gate["hop"] is not None),
             "corrections": task["corrections"],
-            "claims_fixed": total([correction["claims_fixed"] for correction in task["corrections"]]),
+            "fixed": fix_totals(task["corrections"]),
             "outcomes": task["outcomes"],
         })
 
@@ -308,11 +332,29 @@ def render_corrections(task):
     lines = ["### Corrections", ""]
     if not corrections:
         return lines + ["No `correction` events.", ""]
-    lines += [f"{plural(len(corrections), 'correction')}. Claims fixed, added up: "
-              f"{total_cell(task['claims_fixed'])}.", ""]
-    rows = [[f"`{c['event_id']}`", "—" if c["hop"] is None else c["hop"], number(c["claims_fixed"])]
+    fields = carried_fields(corrections)
+    sentences = [f"{plural(len(corrections), 'correction')}."]
+    for field, label in fields:
+        carriers = sum(1 for c in corrections if field in c["counts"])
+        sentence = f"{label}, added up: {total_cell(task['fixed'][field])}"
+        if carriers < len(corrections):
+            sentence += f", from {carriers} of the {len(corrections)} corrections"
+        sentences.append(sentence + ".")
+    lines += [" ".join(sentences), ""]
+    rows = [[f"`{c['event_id']}`", "—" if c["hop"] is None else c["hop"],
+             *[number(c["counts"][field]) if field in c["counts"] else NOT_CARRIED
+               for field, _ in fields]]
             for c in corrections]
-    return lines + table(["event_id", "Hop", "Claims fixed"], rows) + [""]
+    return lines + table(["event_id", "Hop", *[label for _, label in fields]], rows) + [""]
+
+
+def outcome_cell(counts, field):
+    """claims_fixed as written (a band or a count); a schema 0.2 count as a number."""
+    if field not in counts:
+        return NOT_CARRIED
+    if field == "claims_fixed":
+        return f"`{counts[field]}`"
+    return number(counts[field])
 
 
 def render_outcomes(task):
@@ -320,10 +362,18 @@ def render_outcomes(task):
     lines = ["### Outcome", ""]
     if not outcomes:
         return lines + ["No `outcome` event.", ""]
-    lines += ["Claims fixed is shown as written: a band (`0`, `1-3`, `4+`) or a count. "
-              "It is not added up.", ""]
-    rows = [[f"`{o['event_id']}`", o["date"], f"`{o['claims_fixed']}`"] for o in outcomes]
-    return lines + table(["event_id", "Date", "Claims fixed"], rows) + [""]
+    fields = carried_fields(outcomes)
+    notes = []
+    if any(field == "claims_fixed" for field, _ in fields):
+        notes.append("Claims fixed is shown as written: a band (`0`, `1-3`, `4+`) or a count. "
+                     "It is not added up.")
+    if any(field != "claims_fixed" for field, _ in fields):
+        notes.append("Unsupported claims, deliverable faults and process errors fixed are counts, "
+                     "shown as recorded. They are not added up.")
+    lines += [" ".join(notes), ""]
+    rows = [[f"`{o['event_id']}`", o["date"], *[outcome_cell(o["counts"], field) for field, _ in fields]]
+            for o in outcomes]
+    return lines + table(["event_id", "Date", *[label for _, label in fields]], rows) + [""]
 
 
 def render_task(task):
@@ -399,6 +449,13 @@ HOW_TO_READ = [
     "transcript was gone. Unknown is not zero. Totals add only the known values and say "
     "\"(5 of 6 known)\" when some are missing.",
     "- Peak context is the highest value seen, not a sum.",
+    "- Fix counts depend on the trace schema version. Schema 0.1 records one count, claims "
+    "fixed. Schema 0.2 splits it into unsupported claims, deliverable faults and process errors "
+    "fixed. Each is added up only over the events that record it, and they are never added "
+    "together, because the 0.1 count mixes the kinds that 0.2 keeps apart. `—` means the "
+    "event's schema version has no such count.",
+    "- Orchestrator sessions (`orchestrator_run`) and step lists (`hop_steps`), from schema 0.2, "
+    "are in the store but not in this report. Hop-run figures cover worker hops only.",
     "- Every figure sits next to the `event_id`s it was computed from. `docs/QUERYING.md` shows "
     "how to look up any of them, and how to recompute each figure in SQL.",
     "",

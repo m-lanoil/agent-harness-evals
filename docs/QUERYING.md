@@ -1,6 +1,6 @@
 # Querying the store
 
-This guide is for a script, or a Claude session, that reads the harness-lab store to check a report figure or to back a proposed change with evidence. The tables are described in `docs/STORE_SCHEMA.md`, and the event fields in `contracts/trace.v0.1.schema.json`.
+This guide is for a script, or a Claude session, that reads the harness-lab store to check a report figure or to back a proposed change with evidence. The tables are described in `docs/STORE_SCHEMA.md`, and the event fields in `contracts/trace.v0.1.schema.json` and `contracts/trace.v0.2.schema.json`: each event row's `schema_version` says which one applies.
 
 ## Ground rules
 
@@ -9,6 +9,8 @@ This guide is for a script, or a Claude session, that reads the harness-lab stor
 - **A null is unknown, not zero.** In the trace, a metric that could not be measured is `null` (for example, a hop run rebuilt after its transcript was gone). Keep it apart from a real `0`: count the known values next to every sum, as the queries below do.
 - **Task-level events have no worker.** Most gates, and every correction, rule change and outcome, have `hop` NULL. They belong to the task, not to a worker.
 - **`outcome.claims_fixed` is not a number to add up.** It is a band (`0`, `1-3`, `4+`) or a count, as written. `correction.claims_fixed` is a count or null, and it can be summed.
+- **Fix counts depend on the schema version.** `claims_fixed` exists only in schema 0.1 events. Schema 0.2 events have `unsupported_claims_fixed`, `deliverable_faults_fixed` and `process_errors_fixed` instead, each a count or null, in both `correction` and `outcome`. Keep them in separate columns and totals. Never add the three together to compare with `claims_fixed`, and never split `claims_fixed` among them: the 0.1 count mixes the kinds that 0.2 separates. Since `json_extract` gives NULL both for a missing field and for a JSON null, count the events that carry a field with `count(json_type(data, '$.<field>'))`, or select `schema_version` next to it.
+- **Orchestrator sessions and step lists (schema 0.2).** An `orchestrator_run` event (`hop` NULL) is one orchestrator session: the fields of a `hop_run` plus `step_list`. A `hop_steps` event (`hop` set) is the step list of one hop. Both are stored, and the report does not use them yet.
 - **`hop_run.tokens` is an object per model name.** Each model's value holds `input`, `output`, `cache_read` and `cache_creation`, any of which can be null. `tokens` itself is null when unknown.
 
 ## Opening the store
@@ -42,7 +44,7 @@ Always pass values as `?` parameters; never paste them into the SQL text.
 
 `events.data` is the event's `data` object as JSON text. SQLite's JSON functions read it in place:
 
-- `json_extract(data, '$.cost_usd')` returns an SQL value: a number, text, or NULL. It returns NULL both for a JSON `null` and for a missing field. The contract requires every field, so here NULL means the trace holds `null`.
+- `json_extract(data, '$.cost_usd')` returns an SQL value: a number, text, or NULL. It returns NULL both for a JSON `null` and for a missing field. Within one schema version the contract requires every field, so NULL means the trace holds `null`. Across versions a field can be missing (the fix counts above), so check `json_type` or `schema_version` there.
 - `json_type(data, '$.tokens')` returns `'null'`, `'object'`, `'integer'`, `'real'`, `'text'` and so on, and SQL NULL when the field is missing. Use it to find nulls explicitly.
 - `json_each(data, '$.tokens')` is a table with one row per model (columns `key` and `value`). Keep only rows where `json_type(data, '$.tokens') = 'object'`: on a `null` it returns that one null element as a row.
 - `data ->> '$.decision'` is a shorter form of `json_extract` for one value.
@@ -83,7 +85,7 @@ WHERE e.task_id = ? AND e.event = 'hop_run'
 ORDER BY e.hop, e.line
 ```
 
-`worker` is NULL when the hop has no brief; the report prints `(no brief)`. A hop with two briefs gives two rows here, while the report shows one row with both workers (`a + b`).
+`worker` is NULL when the hop has no brief; the report prints `(no brief)`. A hop has at most one brief (`BUNDLE_CHECKS.md`), so there is one row per hop.
 
 ### Hop run totals of a task (the report's "Total" row)
 
@@ -156,25 +158,40 @@ A decision with no gates has no row. The report prints it with a count of 0. `at
 
 ```sql
 SELECT count(*) AS corrections,
+       count(json_type(data, '$.claims_fixed')) AS claims_fixed_events,
        sum(json_extract(data, '$.claims_fixed')) AS claims_fixed,
        count(json_extract(data, '$.claims_fixed')) AS claims_fixed_known,
+       count(json_type(data, '$.unsupported_claims_fixed')) AS unsupported_claims_fixed_events,
+       sum(json_extract(data, '$.unsupported_claims_fixed')) AS unsupported_claims_fixed,
+       count(json_extract(data, '$.unsupported_claims_fixed')) AS unsupported_claims_fixed_known,
+       count(json_type(data, '$.deliverable_faults_fixed')) AS deliverable_faults_fixed_events,
+       sum(json_extract(data, '$.deliverable_faults_fixed')) AS deliverable_faults_fixed,
+       count(json_extract(data, '$.deliverable_faults_fixed')) AS deliverable_faults_fixed_known,
+       count(json_type(data, '$.process_errors_fixed')) AS process_errors_fixed_events,
+       sum(json_extract(data, '$.process_errors_fixed')) AS process_errors_fixed,
+       count(json_extract(data, '$.process_errors_fixed')) AS process_errors_fixed_known,
        group_concat(event_id, ', ') AS event_ids
 FROM events
 WHERE task_id = ? AND event = 'correction'
 ```
 
+For each count, `<field>_events` is how many corrections carry the field (the schema 0.1 ones for `claims_fixed`, the 0.2 ones for the other three), `<field>_known` how many of those hold a number, and `<field>` their sum. The report's "Claims fixed, added up: 2 (1 of 2 known)" is `claims_fixed` (2), `claims_fixed_known` (1) and `claims_fixed_events` (2). A count with `_events` 0 is left out of the report. When only some corrections carry it, the report adds "from n of the m corrections". A task's bundle has one schema version, so within one task this happens only if the store was built from rows by hand; across tasks it is normal.
+
 ### Outcome of a task (the report's "Outcome")
 
 ```sql
-SELECT event_id,
+SELECT event_id, schema_version,
        json_extract(data, '$.date') AS date,
-       json_extract(data, '$.claims_fixed') AS claims_fixed
+       json_extract(data, '$.claims_fixed') AS claims_fixed,
+       json_extract(data, '$.unsupported_claims_fixed') AS unsupported_claims_fixed,
+       json_extract(data, '$.deliverable_faults_fixed') AS deliverable_faults_fixed,
+       json_extract(data, '$.process_errors_fixed') AS process_errors_fixed
 FROM events
 WHERE task_id = ? AND event = 'outcome'
 ORDER BY line
 ```
 
-Show `claims_fixed` as it is written; do not sum it.
+Show `claims_fixed` as it is written; do not sum it. For a `0.1` row the three 0.2 columns are NULL because the fields do not exist, and for a `0.2` row `claims_fixed` is NULL for the same reason. Only in a column the row's version has does NULL mean "not recorded". The report prints `—` for a field the version lacks and `unknown` for a recorded null.
 
 ### Hop runs per worker, across all tasks (the report's "Hop runs by worker")
 
@@ -201,7 +218,7 @@ GROUP BY w.worker
 ORDER BY w.worker
 ```
 
-To match a `report --task <id>` run, add `AND e.task_id = ?`. This join leaves out hop runs whose hop has no brief, and counts a run twice when its hop has two briefs. The report instead shows those runs under `(no brief)` and `a + b`. Today every hop has exactly one brief.
+To match a `report --task <id>` run, add `AND e.task_id = ?`. This join leaves out hop runs whose hop has no brief; the report instead shows those runs under `(no brief)`.
 
 ### Hop-level gates per worker (the report's "Gates by worker")
 
@@ -235,7 +252,21 @@ LEFT JOIN artifacts a ON a.sha256 = r.artifact_sha256
 WHERE r.event_id = ?
 ```
 
-**Everything in one hop** (the brief, run, result and any hop-level gates):
+**Orchestrator sessions of a task** (schema 0.2; parameter: task_id; `EXAMPLE_QUERIES["orchestrator_runs_of_task"]` in `src/store.py`):
+
+```sql
+SELECT line, event_id, ts,
+       json_extract(data, '$.cost_usd') AS cost_usd,
+       json_extract(data, '$.step_list.step_count') AS step_count,
+       json_type(data, '$.step_list.complete') AS complete
+FROM events
+WHERE task_id = ? AND event = 'orchestrator_run'
+ORDER BY line
+```
+
+`complete` is the text `'true'` or `'false'`. An incomplete step list is not scored; its `incomplete_reasons` say why.
+
+**Everything in one hop** (the brief, run, step list (schema 0.2), result and any hop-level gates):
 
 ```sql
 SELECT line, event_id, event, fidelity, ts FROM events
