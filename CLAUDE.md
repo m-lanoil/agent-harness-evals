@@ -1,6 +1,48 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
 # harness-lab
 
-See `README.md` for what this repo does and `pipeline/PIPELINE.md` for the feature pipeline.
+Reads the trace export bundles of an agent harness, checks them against the trace contract, and loads them into an SQLite store for harness evals. See `README.md` for an overview and `pipeline/PIPELINE.md` for the feature pipeline.
+
+## Commands
+
+Use `uv` only. Do not use bare `pip` or create a venv by hand. Run commands from the repo root:
+
+```
+uv sync
+uv run python src/cli.py validate <bundle>...
+uv run python src/cli.py ingest <bundle>... [--db data/harness_lab.sqlite]
+uv run python src/cli.py rebuild <bundles_dir> [--db data/harness_lab.sqlite]
+uv run python src/cli.py report [--db ...] [--task <task_id>] [--out <file>]
+
+uv run python -m pytest                                   # all tests
+uv run python -m pytest tests/test_store.py               # one file
+uv run python -m pytest tests/test_store.py::<test_name>  # one test
+HARNESS_LAB_BUNDLES_DIR=<export dir> uv run python -m pytest tests/test_real_bundles.py
+```
+
+Exit codes: 0 means clean or warnings only, 1 means a check failed or a bundle was refused, 2 means a bad invocation. The tests against real bundles are skipped unless `HARNESS_LAB_BUNDLES_DIR` is set.
+
+## Architecture
+
+- **Plain modules, no package.** `src/*.py` modules import each other by bare name (`import store`). Pytest puts `src/` on the path through `pyproject.toml` (`pythonpath = ["src"]`). Commands always go through `src/cli.py`.
+- **The flow:** bundle directory (`manifest.json`, `events.jsonl`, `artifacts/` named by sha256) → `bundle.py` checks it → `store.py` inserts it → `report.py` queries it. `ingest` and `rebuild` run the same checks as `validate`, and they refuse a bundle that has errors.
+- **`store.py` holds all database access.** Switching database engines should only change this file. The store is derived data: `data/` is gitignored and can always be rebuilt from bundles. Ingesting the same bundle again changes nothing. A bundle whose manifest differs from the one already stored raises `StoreConflict`; the fix is `rebuild`.
+- **Schema versions.** `src/versions.py` maps each `schema_version` to its schema file in `contracts/`. This table is the only place that dispatches on the version. To add a version, add a schema file to `contracts/` and one entry in `SCHEMA_FILES`. Then copy the schema into the producer repo's pinned `contracts/`. This repo holds the main copy of the contract.
+- **Version-specific fields are never merged.** Schema 0.1 has `claims_fixed`. Schema 0.2 has `unsupported_claims_fixed`, `deliverable_faults_fixed` and `process_errors_fixed`. The store and the report keep, total and show each field separately, and never convert one into another.
+- **Report conventions.** A null means unknown, not zero. Totals add only the known values and say how many values they cover. Each figure is printed next to the `event_id`s it came from.
+- **Fixtures and tests.** v0.1 fixtures live in `contracts/fixtures/{valid,invalid}/` and v0.2 fixtures in `contracts/fixtures/v0.2/{valid,invalid}/`. Invalid fixtures are named after the rule they break. `tests/conftest.py` builds synthetic bundles from `one_of_each_event.jsonl` for each version. Never put text from real bundles into tests or fixtures.
+- **Docs to keep in sync with code:** `docs/BUNDLE_CHECKS.md` (what `validate` checks), `docs/STORE_SCHEMA.md` (the tables) and `docs/QUERYING.md` (the SQL behind every report figure).
+
+## Conventions
+
+`pipeline/TASTE.md` holds the user's standing preferences. Read it before making changes. The key points:
+- Prefer stdlib and the dependencies already installed. Justify any new dependency.
+- Use `lowercase_snake_case` names.
+- Keep agent artifacts out of code and comments: no kb references, grounding notes or orchestration metadata.
+- The repo may be shown publicly. Committed files must not contain personal paths, client details or names of private tooling.
 
 ## Before running a pipeline phase
 
