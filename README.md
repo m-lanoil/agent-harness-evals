@@ -7,6 +7,7 @@ Reads the trace export bundles of the agent harness, checks them, and loads them
 - `docs/BUNDLE_CHECKS.md`: what `validate` checks and which manifest fields it relies on.
 - `docs/STORE_SCHEMA.md`: the store's tables and example queries.
 - `docs/QUERYING.md`: how a script or a Claude session queries the store, with the SQL behind every report figure.
+- `pipeline/`: a five-phase workflow (research, planning, coding, validation, publicizing) for new features; start at `pipeline/PIPELINE.md`. `scripts/check_pipeline_run.py` checks a run directory against it.
 
 ## Commands
 

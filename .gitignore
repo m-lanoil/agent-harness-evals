@@ -14,3 +14,6 @@ __pycache__/
 reports/
 
 .DS_Store
+
+# Pipeline run artifacts are a local audit trail.
+pipeline/runs/
