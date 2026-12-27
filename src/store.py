@@ -8,7 +8,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-DEFAULT_DB = Path("data") / "harness_lab.sqlite"
+DEFAULT_DB = Path("data") / "harness_evals.sqlite"
 STORE_FORMAT = "1"
 
 TABLES = {
@@ -236,7 +236,7 @@ ORDER BY w.worker, json_extract(e.data, '$.decision')""",
 
 
 class StoreError(Exception):
-    """The store cannot be used: the file is not a harness-lab store, or has another format."""
+    """The store cannot be used: the file is not a harness-evals store, or has another format."""
 
 
 class StoreConflict(Exception):
@@ -264,7 +264,7 @@ def utc_now_text():
 
 
 def is_store(path):
-    """Whether the existing file at path is a harness-lab store."""
+    """Whether the existing file at path is a harness-evals store."""
     con = None
     try:
         con = sqlite3.connect(path, autocommit=False)
@@ -281,12 +281,12 @@ def is_store(path):
 def delete_store(path):
     """Delete the store file at path; True if one was deleted.
 
-    Raise StoreError, deleting nothing, if something at path is not a harness-lab store."""
+    Raise StoreError, deleting nothing, if something at path is not a harness-evals store."""
     path = Path(path)
     if not path.exists():
         return False
     if not path.is_file() or not is_store(path):
-        raise StoreError(f"{path} is not a harness-lab store; not deleted")
+        raise StoreError(f"{path} is not a harness-evals store; not deleted")
     path.unlink()
     return True
 
@@ -297,7 +297,7 @@ class Store:
     def __init__(self, path=DEFAULT_DB):
         self.path = Path(path)
         if self.path.exists() and not (self.path.is_file() and is_store(self.path)):
-            raise StoreError(f"{self.path} exists and is not a harness-lab store")
+            raise StoreError(f"{self.path} exists and is not a harness-evals store")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._con = sqlite3.connect(self.path, autocommit=False)
         self._con.row_factory = sqlite3.Row

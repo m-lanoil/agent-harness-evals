@@ -1,5 +1,5 @@
 [project]
-name = "harness_lab"
+name = "harness_evals"
 version = "0.1.0"
 description = "Reads trace export bundles, checks them and loads them into an SQLite store."
 readme = "README.md"

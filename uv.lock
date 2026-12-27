@@ -21,7 +21,7 @@ wheels = [
 ]
 
 [[package]]
-name = "harness-lab"
+name = "harness-evals"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [

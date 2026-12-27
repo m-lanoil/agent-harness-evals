@@ -6,7 +6,7 @@
   python src/cli.py report [--db <file>] [--task <task_id>] [--out <file>]
 
 Exit codes: 0 clean or warnings only; 1 a check failed or a bundle was refused;
-2 bad invocation (including a --db file that is not a harness-lab store, no store file
+2 bad invocation (including a --db file that is not a harness-evals store, no store file
 for report, or a task that is not in the store).
 """
 import argparse
@@ -20,8 +20,8 @@ import store
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        prog="harness_lab",
-        description="Check trace export bundles and load them into the harness-lab store.",
+        prog="harness_evals",
+        description="Check trace export bundles and load them into the harness-evals store.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
@@ -48,7 +48,7 @@ def build_parser():
 
 
 def fail(text):
-    print(f"harness_lab: error: {text}", file=sys.stderr)
+    print(f"harness_evals: error: {text}", file=sys.stderr)
     return 2
 
 
