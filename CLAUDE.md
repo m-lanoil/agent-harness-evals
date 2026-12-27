@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-# harness-lab
+# harness-evals
 
 Reads the trace export bundles of an agent harness, checks them against the trace contract, and loads them into an SQLite store for harness evals. See `README.md` for an overview and `pipeline/PIPELINE.md` for the feature pipeline.
 
@@ -13,17 +13,17 @@ Use `uv` only. Do not use bare `pip` or create a venv by hand. Run commands from
 ```
 uv sync
 uv run python src/cli.py validate <bundle>...
-uv run python src/cli.py ingest <bundle>... [--db data/harness_lab.sqlite]
-uv run python src/cli.py rebuild <bundles_dir> [--db data/harness_lab.sqlite]
+uv run python src/cli.py ingest <bundle>... [--db data/harness_evals.sqlite]
+uv run python src/cli.py rebuild <bundles_dir> [--db data/harness_evals.sqlite]
 uv run python src/cli.py report [--db ...] [--task <task_id>] [--out <file>]
 
 uv run python -m pytest                                   # all tests
 uv run python -m pytest tests/test_store.py               # one file
 uv run python -m pytest tests/test_store.py::<test_name>  # one test
-HARNESS_LAB_BUNDLES_DIR=<export dir> uv run python -m pytest tests/test_real_bundles.py
+HARNESS_EVALS_BUNDLES_DIR=<export dir> uv run python -m pytest tests/test_real_bundles.py
 ```
 
-Exit codes: 0 means clean or warnings only, 1 means a check failed or a bundle was refused, 2 means a bad invocation. The tests against real bundles are skipped unless `HARNESS_LAB_BUNDLES_DIR` is set.
+Exit codes: 0 means clean or warnings only, 1 means a check failed or a bundle was refused, 2 means a bad invocation. The tests against real bundles are skipped unless `HARNESS_EVALS_BUNDLES_DIR` is set.
 
 ## Architecture
 

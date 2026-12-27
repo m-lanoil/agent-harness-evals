@@ -1,6 +1,6 @@
 # Querying the store
 
-This guide is for a script, or a Claude session, that reads the harness-lab store to check a report figure or to back a proposed change with evidence. The tables are described in `docs/STORE_SCHEMA.md`, and the event fields in `contracts/trace.v0.1.schema.json` and `contracts/trace.v0.2.schema.json`: each event row's `schema_version` says which one applies.
+This guide is for a script, or a Claude session, that reads the harness-evals store to check a report figure or to back a proposed change with evidence. The tables are described in `docs/STORE_SCHEMA.md`, and the event fields in `contracts/trace.v0.1.schema.json` and `contracts/trace.v0.2.schema.json`: each event row's `schema_version` says which one applies.
 
 ## Ground rules
 
@@ -15,14 +15,14 @@ This guide is for a script, or a Claude session, that reads the harness-lab stor
 
 ## Opening the store
 
-The default store is `data/harness_lab.sqlite` under the repo root. If it is missing, build it with `uv run python src/cli.py rebuild <bundles_dir>`.
+The default store is `data/harness_evals.sqlite` under the repo root. If it is missing, build it with `uv run python src/cli.py rebuild <bundles_dir>`.
 
 **From a script or a session, read-only.** Opening with `mode=ro` makes any write fail:
 
 ```python
 import sqlite3
 
-con = sqlite3.connect("file:data/harness_lab.sqlite?mode=ro", uri=True)
+con = sqlite3.connect("file:data/harness_evals.sqlite?mode=ro", uri=True)
 con.row_factory = sqlite3.Row
 for row in con.execute("SELECT event_id, event, hop FROM events WHERE task_id = ? ORDER BY line",
                        ("example-task",)):
@@ -33,7 +33,7 @@ con.close()
 The same thing as one shell command from the repo root:
 
 ```
-uv run python -c "import sqlite3; con = sqlite3.connect('file:data/harness_lab.sqlite?mode=ro', uri=True); print(con.execute('SELECT event, COUNT(*) FROM events GROUP BY event').fetchall())"
+uv run python -c "import sqlite3; con = sqlite3.connect('file:data/harness_evals.sqlite?mode=ro', uri=True); print(con.execute('SELECT event, COUNT(*) FROM events GROUP BY event').fetchall())"
 ```
 
 **Through the code.** With `src/` on the path, `store.Store(path).query(sql, parameters)` (from `src/store.py`) returns a list of dicts. `Store` creates an empty store when the file is missing, and opens it for writing, so check that the file exists first, and use the read-only form above when you only read. The report reads through `Store.report_inputs()`.
@@ -65,7 +65,7 @@ To run one from Python:
 
 ```python
 import store  # run with src/ on the path, e.g. PYTHONPATH=src
-with store.Store("data/harness_lab.sqlite") as opened:
+with store.Store("data/harness_evals.sqlite") as opened:
     rows = opened.query(store.FIGURE_QUERIES["task_hop_run_totals"], ("example-task",))
 ```
 

@@ -469,7 +469,7 @@ def render(report, source):
     lines = [
         "# Harness eval report",
         "",
-        f"Read from the harness-lab store `{source}`. {plural(len(tasks), 'task')}: {names}.",
+        f"Read from the harness-evals store `{source}`. {plural(len(tasks), 'task')}: {names}.",
         "",
         *HOW_TO_READ,
     ]

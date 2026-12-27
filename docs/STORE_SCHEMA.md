@@ -1,6 +1,6 @@
 # Store schema
 
-One SQLite file, `data/harness_lab.sqlite` by default (`--db` to change it). It is ignored by git.
+One SQLite file, `data/harness_evals.sqlite` by default (`--db` to change it). It is ignored by git.
 
 The store is **derived data**. `python src/cli.py rebuild <bundles_dir>` deletes it and loads it again from the bundles, so never edit it by hand and never treat it as the only copy of anything. All database access is in `src/store.py`. To query it from a script, use `Store(path).query(sql, parameters)`, which returns a list of dicts, or open the file with any SQLite client, read-only.
 
@@ -138,4 +138,4 @@ The eval report reads through `Store.report_inputs()` (`REPORT_QUERIES` in `stor
 - Ingesting the same bundle again inserts and changes nothing.
 - An `event_id` already stored with different content (any column, including `line`) is an error that names the id.
 - A `task_id` already stored from a different `manifest.json` is refused. A re-export replaces a bundle, so run `rebuild`.
-- `rebuild` skips hidden folders and any folder whose name is not its manifest's `task_id`, such as the exporter's `<task_id>.replaced-<time>` copies. It refuses to delete a `--db` file that is not a harness-lab store. With no bundle in the directory it stops before touching the store.
+- `rebuild` skips hidden folders and any folder whose name is not its manifest's `task_id`, such as the exporter's `<task_id>.replaced-<time>` copies. It refuses to delete a `--db` file that is not a harness-evals store. With no bundle in the directory it stops before touching the store.

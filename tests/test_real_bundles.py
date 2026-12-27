@@ -1,4 +1,4 @@
-"""Checks against real export bundles. Skipped unless HARNESS_LAB_BUNDLES_DIR names the
+"""Checks against real export bundles. Skipped unless HARNESS_EVALS_BUNDLES_DIR names the
 directory that holds one folder per bundle (the exporter's export/ directory)."""
 import os
 
@@ -9,7 +9,7 @@ import report
 import store
 from bundle import check_bundle
 
-BUNDLES_ENV = "HARNESS_LAB_BUNDLES_DIR"
+BUNDLES_ENV = "HARNESS_EVALS_BUNDLES_DIR"
 BUNDLES_DIR = os.environ.get(BUNDLES_ENV)
 
 pytestmark = pytest.mark.skipif(

@@ -17,7 +17,7 @@ A bundle is a directory written by the producing repo's exporter:
 |---|---|
 | 0 | No errors. Warnings and recorded refs may be printed. |
 | 1 | At least one check failed (or, for `ingest`/`rebuild`, a bundle was refused). |
-| 2 | Bad invocation: unknown command, missing argument, a bundle path that is not a directory, a `--db` file that is not a harness-lab store, or a `rebuild` directory with no bundle. |
+| 2 | Bad invocation: unknown command, missing argument, a bundle path that is not a directory, a `--db` file that is not a harness-evals store, or a `rebuild` directory with no bundle. |
 
 ## Output
 

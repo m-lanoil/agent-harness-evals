@@ -27,7 +27,7 @@ def snapshot(db):
 
 
 def test_default_store_file():
-    assert store.DEFAULT_DB == Path("data") / "harness_lab.sqlite"
+    assert store.DEFAULT_DB == Path("data") / "harness_evals.sqlite"
 
 
 def test_ingest_fills_every_table(make_bundle, tmp_path):
