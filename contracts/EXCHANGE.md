@@ -1,0 +1,67 @@
+# The exchange folder
+
+The agent harness and harness-evals exchange files through one plain folder on the same machine, outside both repos and not in git. The harness delivers trace bundles, and harness-evals writes eval results back.
+
+```
+<exchange>/
+├── traces/
+│   └── <task_id>/
+│       ├── 1/                  a trace bundle: manifest.json, events.jsonl, artifacts/
+│       └── 2/                  a corrected one
+└── results/
+    └── eval_results.json       the results of every task
+```
+
+Each side is told where the folder is by a setting. In harness-evals that is `--dir`, or else the environment variable `HARNESS_EXCHANGE_DIR`. The path is never written into code or docs.
+
+## Who writes where
+
+- The harness writes only under `traces/`.
+- harness-evals writes only under `results/`. It never creates, changes or removes anything under `traces/`.
+
+## Deliveries
+
+**Making one.** Write the whole bundle to a folder with a hidden name (one that starts with `.`) inside `traces/<task_id>/`. Then rename that folder to the task's next number. This way nobody reads a half-written bundle.
+
+**What counts.** A delivery is a folder directly under `traces/<task_id>/` whose name is a whole number from 1, in plain digits with no leading zero.
+- `<task_id>` must be the `task_id` in the bundle's manifest.
+- Numbers are compared as numbers, so 10 is above 9. Gaps are fine.
+- Hidden names are skipped silently, in `traces/` and in a task's folder. Any other name that is not a delivery is skipped and printed.
+- A task folder with no delivery is printed and is not in the results.
+- A task folder that cannot be read, such as one without permission, is printed too and is not in the results, because its delivery number is unknown. The other tasks go on, and the command exits with 1.
+
+**The highest number counts.** Older deliveries stay as history and are not read. A delivery never changes once it has its number; a corrected bundle is a new number.
+
+**A refused delivery.** The highest delivery is refused if it fails the bundle checks (`docs/BUNDLE_CHECKS.md`), if its manifest names another task, if a cost or context percentage in it is NaN or Infinity, which JSON does not allow, or if it repeats an `event_id` of another task with different content. A numbered folder without a manifest is refused too. The task is then listed as refused, with the reason, and gets no figures. **An older delivery is never used in its place.**
+
+## Results
+
+`results/eval_results.json` holds the results of all tasks and is replaced as a whole each time, so results of old and new rule checks never mix. It is written under a hidden temporary name in `results/` and then renamed. Ignore hidden files there.
+
+`coverage` lists every task that has a delivery: the delivery used, the sha256 of its `manifest.json`, and whether it was evaluated or refused. `tasks` holds only the evaluated ones.
+
+The results are facts. They hold no thresholds and no advice: the harness decides what they mean. They also leave out the free text typed into the trace, such as gate notes or what was wrong. The harness has that text and can join it by `task_id` and `event_id`.
+
+### How to read them
+
+- **Null is unknown, never zero.**
+- **A total** is `{"value", "known", "null", "event_ids"}`. `value` adds the known values and is null when none is known. `known` and `null` count the events with and without a value, and `event_ids` lists all of them. 0 known and 0 null means that no event carries the figure, as with the orchestrator cost of a schema 0.1 task. Values are not rounded.
+- **Fix counts** depend on the trace schema version. `claims_fixed` is schema 0.1; the other three are 0.2. Never add them together or convert one into another.
+- **Times** are UTC with six decimals, such as `2026-01-02T03:04:05.000000Z`. In this one form, text order is time order, so hops can be sorted across tasks. Leave out hops whose `time` is null.
+- **The time and commit of a hop** are those of its `brief`: when the worker was sent out, and the harness commit whose rules were then in force. If `harness_dirty` is true, there were uncommitted changes, and the commit alone does not name those rules.
+- **The time of an orchestrator session** is when it ended.
+- **`date`** is the date written in the task's last `outcome`, not taken from a UTC time, which can fall on the next day.
+- **A rule's `result`** is `pass`, `miss`, `unknown` or `not_applicable`. Unknown means that the trace cannot settle it, and is never a miss. The definitions are in `docs/QUERYING.md`. `steps` are step numbers in the hop's `hop_steps` event.
+- **`rules` is null** for a hop without a brief or without a number, which is not checked.
+- **`harness_evals_commit`** says which version of the checks made the file, with the same caution about `harness_evals_dirty`.
+
+## The two formats
+
+Each has its own version, and the main copy of both is in harness-evals. The harness keeps a copy.
+
+| Format | Written by | Version field | Schema |
+|---|---|---|---|
+| Trace contract | the harness | `schema_version`, 0.1 or 0.2 | `contracts/trace.v0.1.schema.json`, `contracts/trace.v0.2.schema.json` |
+| Results | harness-evals | `results_version`, 0.1 | `contracts/results.v0.1.schema.json` |
+
+**Results 0.1 is a draft.** It may change without a new version until the harness first reads it. After that, a change needs a new version.

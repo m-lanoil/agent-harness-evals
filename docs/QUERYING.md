@@ -10,7 +10,7 @@ This guide is for a script, or a Claude session, that reads the harness-evals st
 - **Task-level events have no worker.** Most gates, and every correction, rule change and outcome, have `hop` NULL. They belong to the task, not to a worker.
 - **`outcome.claims_fixed` is not a number to add up.** It is a band (`0`, `1-3`, `4+`) or a count, as written. `correction.claims_fixed` is a count or null, and it can be summed.
 - **Fix counts depend on the schema version.** `claims_fixed` exists only in schema 0.1 events. Schema 0.2 events have `unsupported_claims_fixed`, `deliverable_faults_fixed` and `process_errors_fixed` instead, each a count or null, in both `correction` and `outcome`. Keep them in separate columns and totals. Never add the three together to compare with `claims_fixed`, and never split `claims_fixed` among them: the 0.1 count mixes the kinds that 0.2 separates. Since `json_extract` gives NULL both for a missing field and for a JSON null, count the events that carry a field with `count(json_type(data, '$.<field>'))`, or select `schema_version` next to it.
-- **Orchestrator sessions and step lists (schema 0.2).** An `orchestrator_run` event (`hop` NULL) is one orchestrator session: the fields of a `hop_run` plus `step_list`. A `hop_steps` event (`hop` set) is the step list of one hop. Both are stored. The report uses `hop_steps` for the rule checks (below) and does not use `orchestrator_run` yet.
+- **Orchestrator sessions and step lists (schema 0.2).** An `orchestrator_run` event (`hop` NULL) is one orchestrator session: the fields of a `hop_run` plus `step_list`. A `hop_steps` event (`hop` set) is the step list of one hop. Both are stored. The report uses `hop_steps` for the rule checks (below) and does not show `orchestrator_run`. The results file (below) uses both.
 - **`hop_run.tokens` is an object per model name.** Each model's value holds `input`, `output`, `cache_read` and `cache_creation`, any of which can be null. `tokens` itself is null when unknown.
 
 ## Opening the store
@@ -238,7 +238,7 @@ Task-level gates (`hop` NULL) never match the join, so they are left out here, a
 
 ## Rule checks
 
-For each hop, the report says whether five harness rules were followed. The results are computed in `src/rule_checks.py` when the report is made, **not in SQL**, and are not stored. The two queries at the end of this section return the recorded input, to check a result by hand.
+For each hop, the report says whether five harness rules were followed. The results are computed in `src/rule_checks.py` when the report or the results file is made, **not in SQL**, and are not stored. The two queries at the end of this section return the recorded input, to check a result by hand.
 
 A result is one of:
 - **pass**: the trace shows the rule was followed.
@@ -303,6 +303,24 @@ ORDER BY e.hop, e.line, c.key
 ```
 
 A schema 0.1 task has no rows in either query. Neither query shows whether a hop has unseen steps; for that, read `$.incomplete_reasons` of its `hop_steps` event.
+
+## The results file
+
+`exchange` writes `results/eval_results.json` for the harness (`contracts/EXCHANGE.md`). It also leaves the store it computed the file from, at `--db`, so any `event_id` in the file can be looked up there with the queries under "Looking up an event". A later `rebuild`, `ingest` or `exchange` can change that store: compare `bundles.manifest_sha256` with the task's `manifest_sha256` in `coverage` to be sure it is the same bundle.
+
+The figures come from the same functions as the report's, so the queries above give them too:
+
+| In the results | Query |
+|---|---|
+| `worker_cost_usd` | `task_hop_run_totals`: `cost_usd` and `cost_usd_known`; `null` is `hop_runs` less the known |
+| a hop's `cost_usd`, `peak_context_pct` | `task_hop_runs` |
+| `gates` | `task_gates_by_decision` |
+| `corrections`, `fix_counts` | `task_correction_totals`: `known` is `<field>_known`; `null` is `<field>_events` less the known |
+| `date` | `task_outcomes`: the last row |
+| `orchestrator_cost_usd`, `orchestrator_sessions` | `orchestrator_runs_of_task` (below): add up `cost_usd`. The report does not show these. |
+| a hop's `rules` | not in SQL: the rule checks above |
+
+Costs are not rounded in the file. A hop's `time`, `harness_commit` and `harness_dirty` are the `ts` and header values of its `brief` event; the file writes every time with six decimals.
 
 ## Looking up an event
 

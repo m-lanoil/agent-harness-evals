@@ -1,0 +1,148 @@
+{
+  "results_version": "0.1",
+  "made_at": "2026-01-03T00:00:00.000000Z",
+  "harness_evals_commit": "0123456789abcdef0123456789abcdef01234567",
+  "harness_evals_dirty": false,
+  "coverage": [
+    {
+      "task_id": "example-task-a",
+      "delivery": 1,
+      "manifest_sha256": "0e914a56df477aae79567fbb87df2132b374afaad1ac6d23e38d74b116b1a920",
+      "status": "evaluated",
+      "reason": null
+    }
+  ],
+  "tasks": [
+    {
+      "task_id": "example-task-a",
+      "schema_version": "0.1",
+      "date": {
+        "value": "2026-12-01",
+        "event_ids": [
+          "example-task-a-8"
+        ]
+      },
+      "workers": [
+        {
+          "worker": "developer",
+          "event_ids": [
+            "example-task-a-2"
+          ]
+        }
+      ],
+      "gates": {
+        "count": 1,
+        "by_decision": {
+          "approved": {
+            "count": 1,
+            "event_ids": [
+              "example-task-a-5"
+            ]
+          },
+          "revised": {
+            "count": 0,
+            "event_ids": []
+          },
+          "rejected": {
+            "count": 0,
+            "event_ids": []
+          }
+        }
+      },
+      "corrections": {
+        "count": 1,
+        "event_ids": [
+          "example-task-a-6"
+        ]
+      },
+      "fix_counts": {
+        "claims_fixed": {
+          "value": 1,
+          "known": 1,
+          "null": 0,
+          "event_ids": [
+            "example-task-a-6"
+          ]
+        },
+        "unsupported_claims_fixed": {
+          "value": null,
+          "known": 0,
+          "null": 0,
+          "event_ids": []
+        },
+        "deliverable_faults_fixed": {
+          "value": null,
+          "known": 0,
+          "null": 0,
+          "event_ids": []
+        },
+        "process_errors_fixed": {
+          "value": null,
+          "known": 0,
+          "null": 0,
+          "event_ids": []
+        }
+      },
+      "worker_cost_usd": {
+        "value": 0.75,
+        "known": 1,
+        "null": 0,
+        "event_ids": [
+          "example-task-a-3"
+        ]
+      },
+      "orchestrator_cost_usd": {
+        "value": null,
+        "known": 0,
+        "null": 0,
+        "event_ids": []
+      },
+      "hops": [
+        {
+          "hop": "1",
+          "worker": "developer",
+          "time": "2026-12-01T10:00:00.000000Z",
+          "harness_commit": "0123456789abcdef0123456789abcdef01234567",
+          "harness_dirty": false,
+          "cost_usd": 0.75,
+          "peak_context_pct": 4.2,
+          "compacted": null,
+          "rules": {
+            "staleness_log": {
+              "result": "not_applicable",
+              "reason": "Schema 0.1 records no step lists.",
+              "steps": []
+            },
+            "fetch_checkpoint": {
+              "result": "not_applicable",
+              "reason": "Schema 0.1 records no step lists.",
+              "steps": []
+            },
+            "fetch_budget": {
+              "result": "not_applicable",
+              "reason": "Schema 0.1 records no step lists.",
+              "steps": []
+            },
+            "source_registration": {
+              "result": "not_applicable",
+              "reason": "Schema 0.1 records no step lists.",
+              "steps": []
+            },
+            "standards_read": {
+              "result": "not_applicable",
+              "reason": "Schema 0.1 records no step lists.",
+              "steps": []
+            }
+          },
+          "events": {
+            "brief": "example-task-a-2",
+            "hop_run": "example-task-a-3",
+            "hop_steps": null,
+            "hop_result": "example-task-a-4"
+          }
+        }
+      ],
+      "orchestrator_sessions": []
+    }
+  ]
+}

@@ -16,6 +16,7 @@ uv run python src/cli.py validate <bundle>...
 uv run python src/cli.py ingest <bundle>... [--db data/harness_evals.sqlite]
 uv run python src/cli.py rebuild <bundles_dir> [--db data/harness_evals.sqlite]
 uv run python src/cli.py report [--db ...] [--task <task_id>] [--out <file>]
+uv run python src/cli.py exchange [--dir <exchange>] [--db data/harness_evals.sqlite]
 
 uv run python -m pytest                                   # all tests
 uv run python -m pytest tests/test_store.py               # one file
@@ -23,18 +24,20 @@ uv run python -m pytest tests/test_store.py::<test_name>  # one test
 HARNESS_EVALS_BUNDLES_DIR=<export dir> uv run python -m pytest tests/test_real_bundles.py
 ```
 
-Exit codes: 0 means clean or warnings only, 1 means a check failed or a bundle was refused, 2 means a bad invocation. The tests against real bundles are skipped unless `HARNESS_EVALS_BUNDLES_DIR` is set; those that compare totals also need `data/known_totals.json` (local, gitignored).
+Exit codes: 0 means clean or warnings only, 1 means a check failed or a bundle was refused, 2 means a bad invocation. Without `--dir`, `exchange` uses the environment variable `HARNESS_EXCHANGE_DIR`; there is no default. The tests against real bundles are skipped unless `HARNESS_EVALS_BUNDLES_DIR` is set; those that compare totals also need `data/known_totals.json` (local, gitignored).
 
 ## Architecture
 
 - **Plain modules, no package.** `src/*.py` modules import each other by bare name (`import store`). Pytest puts `src/` on the path through `pyproject.toml` (`pythonpath = ["src"]`). Commands always go through `src/cli.py`.
 - **The flow:** bundle directory (`manifest.json`, `events.jsonl`, `artifacts/` named by sha256) → `bundle.py` checks it → `store.py` inserts it → `report.py` queries it. `ingest` and `rebuild` run the same checks as `validate`, and they refuse a bundle that has errors. Late events (an event exported before the one it should follow) are warnings, not errors; `late_events` in `bundle.py` finds them for both `validate` and the report.
+- **The exchange:** `exchange` is the whole round with the harness: `exchange.py` finds the highest numbered delivery of each task → `bundle.py` checks it → `store.py`, rebuilt → `results.py` computes the results and checks them against their schema → `exchange.py` writes `results/eval_results.json`. It writes nothing else in the exchange folder. A refused highest delivery is listed with its reason and never replaced by an older one. `results.py` is pure and takes its figures from the functions of `report.py`, so the two cannot disagree. The rules both sides follow are in `contracts/EXCHANGE.md`.
 - **`store.py` holds all database access.** Switching database engines should only change this file. The store is derived data: `data/` is gitignored and can always be rebuilt from bundles. Ingesting the same bundle again changes nothing. A bundle whose manifest differs from the one already stored raises `StoreConflict`; the fix is `rebuild`.
 - **Schema versions.** `src/versions.py` maps each `schema_version` to its schema file in `contracts/`. This table is the only place that dispatches on the version. To add a version, add a schema file to `contracts/` and one entry in `SCHEMA_FILES`. Then copy the schema into the producer repo's pinned `contracts/`. This repo holds the main copy of the contract.
+- **The results format** has its own version and its own table, `RESULTS_SCHEMA_FILES` in `src/versions.py`. To change it, change `results.py`, the schema `contracts/results.v0.1.schema.json`, its fixtures in `contracts/fixtures/results/v0.1/` and `contracts/EXCHANGE.md` together. Version 0.1 is a draft until the harness first reads it; after that, a change needs a new version: a schema file, a table entry and `RESULTS_VERSION`. The harness takes its copy of the schema from here, as with the trace contract.
 - **Version-specific fields are never merged.** Schema 0.1 has `claims_fixed`. Schema 0.2 has `unsupported_claims_fixed`, `deliverable_faults_fixed` and `process_errors_fixed`. The store and the report keep, total and show each field separately, and never convert one into another.
-- **Rule checks.** `src/rule_checks.py` decides from one hop's brief, step list and recorded checks whether it followed five harness rules. It is pure: `report.py` calls it when the report is made, and no result is stored. A result is pass, miss, unknown or not applicable. When the trace cannot settle a rule, the result is unknown, never a miss. The definitions are in `docs/QUERYING.md`; change them together with the code.
+- **Rule checks.** `src/rule_checks.py` decides from one hop's brief, step list and recorded checks whether it followed five harness rules. It is pure: `report.py` calls it when the report is made, and no result is stored. A result is pass, miss, unknown or not applicable. When the trace cannot settle a rule, the result is unknown, never a miss. The definitions are in `docs/QUERYING.md`; change them together with the code. `results.py` puts the same results in the results file.
 - **Report conventions.** A null means unknown, not zero. Totals add only the known values and say how many values they cover. Each figure is printed next to the `event_id`s it came from.
-- **Fixtures and tests.** v0.1 fixtures live in `contracts/fixtures/{valid,invalid}/` and v0.2 fixtures in `contracts/fixtures/v0.2/{valid,invalid}/`. Invalid fixtures are named after the rule they break. `tests/conftest.py` builds synthetic bundles from `one_of_each_event.jsonl` for each version. Never put text from real bundles into tests or fixtures.
+- **Fixtures and tests.** v0.1 fixtures live in `contracts/fixtures/{valid,invalid}/` and v0.2 fixtures in `contracts/fixtures/v0.2/{valid,invalid}/`. Results fixtures live in `contracts/fixtures/results/v0.1/{valid,invalid}/`, one JSON file each. Invalid fixtures are named after the rule they break. `tests/conftest.py` builds synthetic bundles from `one_of_each_event.jsonl` for each version. Never put text from real bundles into tests or fixtures.
 - **Docs to keep in sync with code:** `docs/BUNDLE_CHECKS.md` (what `validate` checks), `docs/STORE_SCHEMA.md` (the tables) and `docs/QUERYING.md` (the SQL behind every report figure, and the rule check definitions).
 
 ## Conventions

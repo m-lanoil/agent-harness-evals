@@ -30,7 +30,7 @@ The store holds bundles of schema 0.1 and 0.2 side by side, in the same tables. 
 | `events_by_type` | TEXT (JSON) | Manifest `events_by_type`. |
 | `manifest` | TEXT (JSON) | The whole manifest (sorted keys), including `sources`, `denylist`, `cross_check`. |
 | `manifest_sha256` | TEXT | sha256 of `manifest.json`'s bytes. A later ingest of the same task must match it. |
-| `bundle_dir` | TEXT | Name of the bundle folder (not its full path). |
+| `bundle_dir` | TEXT | Name of the bundle folder (not its full path). After `exchange` this is the delivery number, such as `2`. |
 | `ingested_at` | TEXT | UTC time of the first ingest, `YYYY-MM-DDTHH:MM:SSZ`. A repeat ingest does not change it. |
 
 ### `events`: one row per event
@@ -132,6 +132,8 @@ WHERE r.event_id = ?
 
 The eval report reads through `Store.report_inputs()` (`REPORT_QUERIES` in `store.py`) and adds no table. Besides the events behind its totals, it reads each hop's `brief`, `hop_steps` and `hop_result` for the rule checks, and the order of all events for the list of late events. The results of both are computed when the report is made and are not stored. `docs/QUERYING.md` holds the SQL behind each report figure (`FIGURE_QUERIES`).
 
+The eval results (`exchange`) are read through `Store.results_inputs()` (`RESULTS_QUERIES`) and add no table either. They are computed in `src/results.py` and kept only in the results file.
+
 ## Ingest rules
 - A bundle with any check error is refused (see `docs/BUNDLE_CHECKS.md`).
 - A bundle is written in one transaction. A conflict rolls the whole bundle back.
@@ -139,3 +141,4 @@ The eval report reads through `Store.report_inputs()` (`REPORT_QUERIES` in `stor
 - An `event_id` already stored with different content (any column, including `line`) is an error that names the id.
 - A `task_id` already stored from a different `manifest.json` is refused. A re-export replaces a bundle, so run `rebuild`.
 - `rebuild` skips hidden folders and any folder whose name is not its manifest's `task_id`, such as the exporter's `<task_id>.replaced-<time>` copies. It refuses to delete a `--db` file that is not a harness-evals store. With no bundle in the directory it stops before touching the store.
+- `exchange` replaces the store as `rebuild` does, with the highest delivery of each task in the exchange folder (`contracts/EXCHANGE.md`). Bundles that are not in that folder are gone from the store afterwards; use `--db` to keep the two apart. It also stops before touching the store when there is no delivery.

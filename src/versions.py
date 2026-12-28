@@ -1,7 +1,8 @@
-"""Which schema file checks which trace schema_version.
+"""Which schema file checks which trace schema_version, and which results_version.
 
-Adding a version means adding one entry to SCHEMA_FILES and its schema file under
-contracts/. Nothing else dispatches on the version.
+Adding a trace version means adding one entry to SCHEMA_FILES and its schema file under
+contracts/. Nothing else dispatches on the version. The results format has its own versions
+and its own table.
 """
 import json
 from pathlib import Path
@@ -14,6 +15,12 @@ CONTRACTS_DIR = Path(__file__).resolve().parents[1] / "contracts"
 SCHEMA_FILES = {
     "0.1": "trace.v0.1.schema.json",
     "0.2": "trace.v0.2.schema.json",
+}
+
+# The format of the eval results, and the version that is written.
+RESULTS_VERSION = "0.1"
+RESULTS_SCHEMA_FILES = {
+    "0.1": "results.v0.1.schema.json",
 }
 
 _validators = {}

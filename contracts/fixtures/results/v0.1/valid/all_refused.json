@@ -1,0 +1,23 @@
+{
+  "results_version": "0.1",
+  "made_at": "2026-01-03T00:00:00.000000Z",
+  "harness_evals_commit": null,
+  "harness_evals_dirty": null,
+  "coverage": [
+    {
+      "task_id": "example-task-c",
+      "delivery": 2,
+      "manifest_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "status": "refused",
+      "reason": "events.jsonl is missing (and 1 more error(s))"
+    },
+    {
+      "task_id": "example-task-d",
+      "delivery": 1,
+      "manifest_sha256": null,
+      "status": "refused",
+      "reason": "manifest.json is missing"
+    }
+  ],
+  "tasks": []
+}

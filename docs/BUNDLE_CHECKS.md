@@ -1,6 +1,6 @@
 # Bundle checks
 
-`python src/cli.py validate <bundle>...` checks export bundles and writes nothing. `ingest` and `rebuild` run the same checks first and refuse a bundle with errors. The code is `src/bundle.py`.
+`python src/cli.py validate <bundle>...` checks export bundles and writes nothing. `ingest`, `rebuild` and `exchange` run the same checks first and refuse a bundle with errors. The code is `src/bundle.py`.
 
 A bundle is a directory written by the producing repo's exporter:
 
@@ -16,12 +16,12 @@ A bundle is a directory written by the producing repo's exporter:
 | Code | Meaning |
 |---|---|
 | 0 | No errors. Warnings and recorded refs may be printed. |
-| 1 | At least one check failed (or, for `ingest`/`rebuild`, a bundle was refused). |
-| 2 | Bad invocation: unknown command, missing argument, a bundle path that is not a directory, a `--db` file that is not a harness-evals store, or a `rebuild` directory with no bundle. |
+| 1 | At least one check failed (or, for `ingest`/`rebuild`/`exchange`, a bundle was refused). `exchange` still writes the results of the other tasks. Also 1 if `exchange` could not read a task folder or could not write the results. |
+| 2 | Bad invocation: unknown command, missing argument, a bundle path that is not a directory, a `--db` file that is not a harness-evals store, a `rebuild` directory with no bundle, or, for `exchange`, no folder given, a folder without `traces/`, no delivery in it, or a `--db` file inside it. |
 
 ## Output
 
-One line per finding, prefixed with the bundle's folder name:
+One line per finding, prefixed with the bundle's folder name (for `exchange`, `<task_id>/<n>`):
 
 ```
 <bundle>: error: <text>
@@ -31,6 +31,8 @@ One line per finding, prefixed with the bundle's folder name:
 ```
 
 Schema failures name the line, the field path and the failed keyword, never the value.
+
+`exchange` also refuses a sound bundle whose manifest's `task_id` is not the name of its task folder, or in which `cost_usd` or `peak_context_pct` of a `hop_run` or `orchestrator_run` is NaN or Infinity. The other commands accept such numbers. `contracts/EXCHANGE.md` says which deliveries it checks.
 
 ## Manifest fields relied on
 
