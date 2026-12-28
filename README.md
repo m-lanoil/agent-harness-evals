@@ -1,33 +1,72 @@
 # harness-evals
 
-Reads the trace export bundles of the agent harness, checks them, and loads them into an SQLite store for harness evals.
+Evals for an AI agent harness, computed from traces of real work.
 
-- `contracts/`: the main copy of the trace contract (since 2026-12-12), schema v0.1 (`trace.v0.1.schema.json`, fixtures in `contracts/fixtures/valid/` and `contracts/fixtures/invalid/`) and v0.2 (`trace.v0.2.schema.json`, fixtures in `contracts/fixtures/v0.2/valid/` and `contracts/fixtures/v0.2/invalid/`). A new version is made here first, as a new schema file plus one entry in `src/versions.py`, and then copied into the producer repo's pinned `contracts/`.
-- `src/`: the code, as plain modules (no package). `bundle.py` holds the checks, `store.py` all database access, `rule_checks.py` the harness rules checked per hop, `report.py` the eval report, `cli.py` the commands.
-- `docs/BUNDLE_CHECKS.md`: what `validate` checks and which manifest fields it relies on.
-- `docs/STORE_SCHEMA.md`: the store's tables and example queries.
-- `docs/QUERYING.md`: how a script or a Claude session queries the store, with the SQL behind every report figure.
-- `pipeline/`: a five-phase workflow (research, planning, coding, validation, publicizing) for new features; start at `pipeline/PIPELINE.md`. `scripts/check_pipeline_run.py` checks a run directory against it.
+[claude-agents-harness](https://github.com/m-lanoil/claude-agents-harness) is a Claude Code harness in which an orchestrator routes tasks to specialised worker agents. Each finished task can be exported as a trace bundle: what was asked, what each worker did step by step, what it cost, what the owner approved, and what had to be corrected. This repo checks those bundles, loads them into SQLite and reports what they show. The aim is to change the harness based on evidence.
+
+```mermaid
+flowchart LR
+    H[Agent harness] -->|exports| B[Trace bundle]
+    B --> V[validate: contract and bundle checks]
+    V --> S[(SQLite store)]
+    S --> R[Eval report]
+    R -->|which rule or worker to look at| H
+```
+
+## What the report answers
+
+- **Cost and effort**, per task and per worker: cost, tokens, turns, tool and MCP calls, duration, peak context.
+- **Human involvement**: approvals, revisions and rejections, corrections, and outcomes.
+- **Rule-following**: whether each hop (one worker run within a task) followed five harness rules, such as staying within its fetch budget. These are scripted checks; no model does the grading.
+
+Three choices keep the figures honest:
+
+- **Unknown is not zero, and not a miss.** Totals say how many values they cover. A rule that the trace cannot settle is reported as unknown.
+- **Every figure can be traced.** It is printed next to the `event_id`s it came from.
+- **A miss does not by itself blame the worker.** The rule may be the thing to change, and the report says so.
+
+## Limits
+
+- The traces come from one person's use of one harness, so the results say nothing general about models or agents.
+- A trace shows only what was recorded. It does not hold what a shell command read, or a fault that nobody caught.
+- Real bundles are private and no sample bundle is included. The tests build synthetic ones.
 
 ## Commands
 
-From the repo root:
+Needs [uv](https://docs.astral.sh/uv/). From the repo root:
 
 ```
 uv sync
+uv run python -m pytest
 uv run python src/cli.py validate <bundle>...
 uv run python src/cli.py ingest <bundle>... [--db data/harness_evals.sqlite]
 uv run python src/cli.py rebuild <bundles_dir> [--db data/harness_evals.sqlite]
 uv run python src/cli.py report [--db data/harness_evals.sqlite] [--task <task_id>] [--out <file>]
-uv run python -m pytest
 ```
 
 Exit codes: 0 clean or warnings only, 1 check failures, 2 bad invocation (for `report`, also a missing store or an unknown task).
 
-`report` writes Markdown totals per task and per worker: cost, tokens, turns, tool and MCP calls, duration, peak context, gates by decision, corrections and outcomes. It also lists each task's late events, and shows whether each hop followed five harness rules, per hop, per rule and per worker. A missed rule does not by itself mean the worker was wrong. Each figure is printed next to the `event_id`s it came from. It goes to stdout, or to `--out`.
+`report` writes Markdown to stdout, or to `--out`.
 
-Tests against real bundles run only when `HARNESS_EVALS_BUNDLES_DIR` names the directory holding them:
+Tests against real bundles run only when `HARNESS_EVALS_BUNDLES_DIR` names the directory holding them. Those that compare totals also need `data/known_totals.json`, which is local:
 
 ```
 HARNESS_EVALS_BUNDLES_DIR=<export dir> uv run python -m pytest tests/test_real_bundles.py
 ```
+
+## Repo map
+
+- `contracts/`: the trace contract as JSON Schema, versions 0.1 and 0.2, with valid and invalid fixtures. This is the main copy; the harness pins a copy of each version.
+- `src/`: plain modules, no package. `bundle.py` holds the checks, `store.py` all database access, `rule_checks.py` the harness rules checked per hop, `report.py` the eval report, `versions.py` the schema versions, `cli.py` the commands.
+- `docs/BUNDLE_CHECKS.md`: what `validate` checks and which manifest fields it relies on.
+- `docs/STORE_SCHEMA.md`: the store's tables and example queries.
+- `docs/QUERYING.md`: how to query the store, the SQL behind the report's figures, and the rule definitions.
+- `pipeline/`: the five-phase workflow (research, planning, coding, validation, publicizing) used to build features here; start at `pipeline/PIPELINE.md`. `scripts/check_pipeline_run.py` checks a run against it.
+
+## Credits
+
+The five-phase pipeline was contributed to the harness by Bao Nguyen ([@BaoTNguyen](https://github.com/BaoTNguyen)).
+
+## Author
+
+Built by Magnus Lanoil · [Personal Website](https://m-lanoil.github.io/)
