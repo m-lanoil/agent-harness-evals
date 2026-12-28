@@ -23,7 +23,7 @@ uv run python -m pytest tests/test_store.py::<test_name>  # one test
 HARNESS_EVALS_BUNDLES_DIR=<export dir> uv run python -m pytest tests/test_real_bundles.py
 ```
 
-Exit codes: 0 means clean or warnings only, 1 means a check failed or a bundle was refused, 2 means a bad invocation. The tests against real bundles are skipped unless `HARNESS_EVALS_BUNDLES_DIR` is set.
+Exit codes: 0 means clean or warnings only, 1 means a check failed or a bundle was refused, 2 means a bad invocation. The tests against real bundles are skipped unless `HARNESS_EVALS_BUNDLES_DIR` is set; those that compare totals also need `data/known_totals.json` (local, gitignored).
 
 ## Architecture
 

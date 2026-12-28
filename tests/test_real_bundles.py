@@ -1,6 +1,8 @@
 """Checks against real export bundles. Skipped unless HARNESS_EVALS_BUNDLES_DIR names the
 directory that holds one folder per bundle (the exporter's export/ directory)."""
+import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -16,7 +18,10 @@ pytestmark = pytest.mark.skipif(
     not BUNDLES_DIR, reason=f"set {BUNDLES_ENV} to the directory holding the export bundles"
 )
 
-KNOWN = {}  # expected totals of local bundles
+# Expected totals per task_id, checked by hand. They describe local bundles, so the file is not in git.
+KNOWN_FILE = Path(__file__).resolve().parent.parent / "data" / "known_totals.json"
+KNOWN = json.loads(KNOWN_FILE.read_text(encoding="utf-8")) if KNOWN_FILE.is_file() else {}
+needs_known = pytest.mark.skipif(not KNOWN, reason="data/known_totals.json is missing")
 
 
 def bundle_dirs():
@@ -32,6 +37,7 @@ def test_every_bundle_validates_without_errors():
         assert [str(p) for p in check.errors] == [], folder.name
 
 
+@needs_known
 def test_known_bundles_have_the_expected_counts():
     for folder in bundle_dirs():
         if folder.name in KNOWN:
@@ -69,6 +75,7 @@ def known_tasks(db):
     return [task_id for task_id in KNOWN if task_id in stored]
 
 
+@needs_known
 def test_store_holds_the_known_totals(tmp_path):
     db = rebuilt_store(tmp_path)
     tasks = known_tasks(db)
@@ -88,6 +95,7 @@ def test_store_holds_the_known_totals(tmp_path):
             assert artifacts[0]["n"] == known["artifacts"], task_id
 
 
+@needs_known
 def test_report_gives_the_known_totals(tmp_path):
     db = rebuilt_store(tmp_path)
     with store.Store(db) as opened:
@@ -111,6 +119,7 @@ def test_report_gives_the_known_totals(tmp_path):
         assert {run["worker"] for run in task["runs"]} == {"developer"}, task_id
 
 
+@needs_known
 def test_figure_queries_give_the_known_totals(tmp_path):
     db = rebuilt_store(tmp_path)
     with store.Store(db) as opened:
@@ -140,6 +149,7 @@ def test_report_command_runs_on_the_real_store(tmp_path):
         assert f"## Task `{task_id}`" in text
 
 
+@needs_known
 def test_store_holds_bundles_of_both_versions(tmp_path):
     db = rebuilt_store(tmp_path)
     with store.Store(db) as opened:

@@ -91,7 +91,7 @@ These checks use file order and count only events that passed the schema.
 
 Where the schema 0.2 rules come from:
 - From the schema: `hop_steps` must have an integer `hop` and `orchestrator_run` a `null` one, so the first is a per-hop event and the second a task-level one. The schema states no order between events.
-- From the first 0.2 bundle: each hop's one `hop_steps` follows that hop's brief, so it gets the same brief-first rule as `hop_run`. The `orchestrator_run` events sit between hops and inside them, such as one between hop 5's brief and its `hop_run`, so no order is set for them beyond the task-wide rules.
+- From the first 0.2 bundle: each hop's one `hop_steps` follows that hop's brief, so it gets the same brief-first rule as `hop_run`. The `orchestrator_run` events sit between hops and inside them, for example between a hop's brief and its `hop_run`, so no order is set for them beyond the task-wide rules.
 - Not made a rule: in that bundle `hop_steps` follows its `hop_run` directly and carries the same `ts`. The exporter sorts by `ts`, so the order of the two depends on how it breaks the tie, and one bundle does not settle it.
 
 Late events are warnings because the bundle still holds everything; only its order is off. There is one warning per late event, and the report lists the same ones (`late_events` in `src/bundle.py` finds them for both).

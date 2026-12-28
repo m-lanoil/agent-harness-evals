@@ -59,7 +59,7 @@ Floating-point sums such as cost can differ from a hand sum in the last digits. 
 
 ## The report's figures in SQL
 
-These queries are `FIGURE_QUERIES` in `src/store.py`. `tests/test_report.py` checks that they give the same figures as the report, and `tests/test_real_bundles.py` checks them against the known totals of the real bundles. The `task_*` queries take one parameter, a `task_id`.
+These queries are `FIGURE_QUERIES` in `src/store.py`. `tests/test_report.py` checks that they give the same figures as the report, and `tests/test_real_bundles.py` checks them against known totals of real bundles, which are kept locally in `data/known_totals.json`. The `task_*` queries take one parameter, a `task_id`.
 
 To run one from Python:
 
