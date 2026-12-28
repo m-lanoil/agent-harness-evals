@@ -46,7 +46,8 @@ def test_totals_equal_the_reports(ex):
         for field, found in task["fix_counts"].items():
             assert found["event_ids"] == [e["event_id"] for e in events
                                           if e["event"] == "correction" and field in e["data"]]
-        assert task["corrections"] == {"count": 3, "event_ids": of(events, "correction")}
+        assert len(task["corrections"]) == 3
+        assert [c["event_id"] for c in task["corrections"]] == of(events, "correction")
 
 
 def test_unknown_is_not_zero(ex):
@@ -181,7 +182,7 @@ def test_fix_counts_never_merged(ex):
         "unsupported_claims_fixed": {"value": 1, "known": 1, "null": 0, "event_ids": ["new-2"]},
         "deliverable_faults_fixed": {"value": 0, "known": 1, "null": 0, "event_ids": ["new-2"]},
         "process_errors_fixed": {"value": None, "known": 0, "null": 1, "event_ids": ["new-2"]}}
-    assert tasks["none"]["corrections"]["count"] == 0
+    assert tasks["none"]["corrections"] == []
     assert all(total == NONE for total in tasks["none"]["fix_counts"].values())
 
 

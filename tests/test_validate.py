@@ -111,7 +111,7 @@ def test_event_failing_the_schema_names_line_and_field(make_bundle, events):
 
 def test_event_with_unknown_schema_version_is_named(make_bundle, events):
     events[2]["schema_version"] = "0.9"
-    assert ("events.jsonl line 3: unknown schema_version '0.9' (known: 0.1, 0.2)"
+    assert ("events.jsonl line 3: unknown schema_version '0.9' (known: 0.1, 0.2, 0.3)"
             in errors(check_bundle(make_bundle(events))))
 
 

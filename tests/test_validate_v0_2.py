@@ -97,7 +97,7 @@ def test_0_2_events_under_a_0_1_manifest_are_errors(make_bundle, events_v0_2):
 
 def test_unknown_manifest_version_does_not_add_a_mismatch_per_event(make_bundle_v0_2):
     found = errors(check_bundle(make_bundle_v0_2(manifest_changes={"schema_version": "0.9"})))
-    assert found == ["manifest.json: unknown schema_version '0.9' (known: 0.1, 0.2)"]
+    assert found == ["manifest.json: unknown schema_version '0.9' (known: 0.1, 0.2, 0.3)"]
 
 
 # --- (c) refs ----------------------------------------------------------------

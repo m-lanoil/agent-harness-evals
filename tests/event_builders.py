@@ -3,7 +3,7 @@ import copy
 
 from conftest import fixture_events
 
-BASE = {v: {e["event"]: e for e in fixture_events(v)} for v in ("0.1", "0.2")}
+BASE = {v: {e["event"]: e for e in fixture_events(v)} for v in ("0.1", "0.2", "0.3")}
 
 
 def ev(name, version="0.2", hop="same", head=None, **data):
@@ -28,7 +28,7 @@ def opened(version="0.2"):
 
 
 def hop(n, version="0.2", worker="developer", cost=0.75):
-    names = ["hop_steps", "hop_result"] if version == "0.2" else ["hop_result"]
+    names = ["hop_result"] if version == "0.1" else ["hop_steps", "hop_result"]
     return [ev("brief", version, hop=n, worker=worker), ev("hop_run", version, hop=n, cost_usd=cost),
             *[ev(name, version, hop=n) for name in names]]
 

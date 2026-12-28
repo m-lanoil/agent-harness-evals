@@ -48,12 +48,15 @@
           }
         }
       },
-      "corrections": {
-        "count": 1,
-        "event_ids": [
-          "example-task-a-6"
-        ]
-      },
+      "corrections": [
+        {
+          "event_id": "example-task-a-6",
+          "time": "2026-12-01T10:00:00.000000Z",
+          "instruction": null,
+          "instruction_fault": null,
+          "context_verdict": null
+        }
+      ],
       "fix_counts": {
         "claims_fixed": {
           "value": 1,

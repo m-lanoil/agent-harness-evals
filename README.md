@@ -61,7 +61,7 @@ HARNESS_EVALS_BUNDLES_DIR=<export dir> uv run python -m pytest tests/test_real_b
 
 ## Repo map
 
-- `contracts/`: the trace contract as JSON Schema, versions 0.1 and 0.2, with valid and invalid fixtures. `results.v0.1.schema.json` is the format of the results file, a draft for now, with its fixtures in `fixtures/results/`, and `EXCHANGE.md` the rules of the exchange folder. This is the main copy; the harness pins a copy of each version.
+- `contracts/`: the trace contract as JSON Schema, versions 0.1, 0.2 and 0.3, with valid and invalid fixtures. `results.v0.1.schema.json` is the format of the results file, a draft for now, with its fixtures in `fixtures/results/`, and `EXCHANGE.md` the rules of the exchange folder. This is the main copy; the harness pins a copy of each version.
 - `src/`: plain modules, no package. `bundle.py` holds the checks, `store.py` all database access, `rule_checks.py` the harness rules checked per hop, `report.py` the eval report, `results.py` the figures of the results file, `exchange.py` the exchange folder, `versions.py` the schema versions, `cli.py` the commands.
 - `docs/BUNDLE_CHECKS.md`: what `validate` checks and which manifest fields it relies on.
 - `docs/STORE_SCHEMA.md`: the store's tables and example queries.

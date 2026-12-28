@@ -185,9 +185,13 @@
             }
           }
         },
-        "corrections": {"$ref": "#/$defs/counted_events"},
+        "corrections": {
+          "description": "One entry per correction event, in the order of the bundle.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/correction"}
+        },
         "fix_counts": {
-          "description": "From the correction events, each field over only the corrections that carry it. claims_fixed is trace schema 0.1; the other three are 0.2. They are never added together or converted.",
+          "description": "From the correction events, each field over only the corrections that carry it. claims_fixed is trace schema 0.1; the other three are from 0.2. They are never added together or converted.",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -219,6 +223,50 @@
           "items": {"$ref": "#/$defs/orchestrator_session"}
         }
       }
+    },
+    "correction": {
+      "description": "instruction, instruction_fault and context_verdict are as recorded, and mean what the trace schema says. All three are null for a correction of trace schema 0.1 or 0.2, which does not record them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event_id", "time", "instruction", "instruction_fault", "context_verdict"],
+      "properties": {
+        "event_id": {"$ref": "#/$defs/event_id"},
+        "time": {"description": "When the correction was recorded, not when the fault was made.", "$ref": "#/$defs/time"},
+        "instruction": {
+          "description": "The one instruction behind the fault: a rule file, relative to the harness repo root, and the heading of a section in it. Null exactly when instruction_fault is none or null.",
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["path", "heading"],
+          "properties": {
+            "path": {"type": "string", "minLength": 1},
+            "heading": {"type": "string", "minLength": 1}
+          }
+        },
+        "instruction_fault": {
+          "description": "none: looked at, and no instruction was behind the fault. Null: not known, or not recorded by the trace schema version.",
+          "enum": ["not_followed", "wrong", "missing", "none", null]
+        },
+        "context_verdict": {
+          "description": "Whether context pressure caused the fault. possible: assessed but not settled. Null: not assessed, or not recorded by the trace schema version.",
+          "enum": ["likely", "possible", "ruled_out", null]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": ["instruction_fault"],
+            "properties": {"instruction_fault": {"enum": ["not_followed", "wrong", "missing"]}}
+          },
+          "then": {"properties": {"instruction": {"not": {"type": "null"}}}}
+        },
+        {
+          "if": {
+            "required": ["instruction_fault"],
+            "properties": {"instruction_fault": {"enum": ["none", null]}}
+          },
+          "then": {"properties": {"instruction": {"type": "null"}}}
+        }
+      ]
     },
     "hop": {
       "type": "object",
