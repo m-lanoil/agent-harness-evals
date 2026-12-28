@@ -50,7 +50,7 @@ def test_no_other_module_holds_a_version_value():
     for path in (REPO / "src").glob("*.py"):
         if path.name != "versions.py":
             values = {n.value for n in ast.walk(ast.parse(path.read_text())) if isinstance(n, ast.Constant)}
-            assert not values & {"0.1", "0.2"}, path.name
+            assert not values & {"0.1", "0.2", "0.3"}, path.name
 
 
 STALENESS = {

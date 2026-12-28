@@ -7,8 +7,9 @@ import versions
 from bundle import event_problems
 
 
-def test_table_holds_0_1_and_0_2():
-    assert versions.SCHEMA_FILES == {"0.1": "trace.v0.1.schema.json", "0.2": "trace.v0.2.schema.json"}
+def test_table_holds_0_1_to_0_3():
+    assert versions.SCHEMA_FILES == {"0.1": "trace.v0.1.schema.json", "0.2": "trace.v0.2.schema.json",
+                                     "0.3": "trace.v0.3.schema.json"}
 
 
 def test_known_version_gives_a_validator(events):
@@ -22,7 +23,7 @@ def test_0_2_gives_the_0_2_validator(events, events_v0_2):
     assert not validator.is_valid(events[0])
 
 
-@pytest.mark.parametrize("version", ["0.3", "1.0", None, 1])
+@pytest.mark.parametrize("version", ["0.4", "1.0", None, 1])
 def test_unknown_version_is_an_error_naming_it(version):
     with pytest.raises(versions.UnknownSchemaVersion) as raised:
         versions.validator_for(version)
@@ -31,7 +32,7 @@ def test_unknown_version_is_an_error_naming_it(version):
 
 def test_event_with_unknown_version_names_it(events):
     events[0]["schema_version"] = "0.9"
-    assert event_problems(events[0]) == ["unknown schema_version '0.9' (known: 0.1, 0.2)"]
+    assert event_problems(events[0]) == ["unknown schema_version '0.9' (known: 0.1, 0.2, 0.3)"]
 
 
 def test_each_event_is_checked_against_its_own_version(events, events_v0_2):

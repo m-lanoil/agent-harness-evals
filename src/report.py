@@ -6,9 +6,13 @@ value is unknown, not zero: totals add only the known values and say how many th
 Every figure is printed next to the event_ids it was computed from.
 
 Corrections and outcomes carry fix counts that differ by schema version: schema 0.1 has
-claims_fixed, schema 0.2 has unsupported_claims_fixed, deliverable_faults_fixed and
-process_errors_fixed. Each is kept, totalled and shown on its own, only for the events that
-carry it; one is never converted into another.
+claims_fixed; from schema 0.2 there are unsupported_claims_fixed, deliverable_faults_fixed
+and process_errors_fixed. From schema 0.3 only corrections carry them. Each is kept, totalled
+and shown on its own, only for the events that carry it; one is never converted into another.
+
+From schema 0.3 a correction also names the instruction behind the fault, how that
+instruction failed, and whether context pressure caused the fault. These are shown as
+recorded, only for the corrections that carry them.
 
 The rule checks (src/rule_checks.py) are computed here, from the brief, hop_steps and
 hop_result events, each time the report is made; the store does not hold their results.
@@ -34,13 +38,16 @@ TOKEN_FIELDS = (
 )
 DECISIONS = ("approved", "revised", "rejected")
 # Fix counts of correction and outcome events. claims_fixed is schema 0.1; the other three
-# are schema 0.2, which splits the kinds that claims_fixed mixes.
+# are from schema 0.2, which splits the kinds that claims_fixed mixes. From schema 0.3 an
+# outcome has none of them.
 FIX_COUNTS = (
     ("claims_fixed", "Claims fixed"),
     ("unsupported_claims_fixed", "Unsupported claims fixed"),
     ("deliverable_faults_fixed", "Deliverable faults fixed"),
     ("process_errors_fixed", "Process errors fixed"),
 )
+# What a correction says about the origin of its fault, from schema 0.3.
+FAULT_FIELDS = ("instruction", "instruction_fault", "context_verdict")
 RESULT_LABELS = {
     rule_checks.PASS: "pass",
     rule_checks.MISS: "miss",
@@ -134,6 +141,11 @@ def summarise_runs(runs):
 def fix_counts(data):
     """{field: value} for the FIX_COUNTS fields that data carries, as written."""
     return {field: data[field] for field, _ in FIX_COUNTS if field in data}
+
+
+def fault_fields(data):
+    """{field: value} for the FAULT_FIELDS that a correction's data carries, as written."""
+    return {field: data[field] for field in FAULT_FIELDS if field in data}
 
 
 def fix_totals(corrections):
@@ -247,6 +259,7 @@ def build(inputs):
                 "event_id": event["event_id"],
                 "hop": event["hop"],
                 "counts": fix_counts(data),
+                "fault": fault_fields(data),
             })
         elif event["event"] == "outcome":
             task["outcomes"].append({
@@ -410,6 +423,16 @@ def render_gates(task):
     return lines + [""]
 
 
+def fault_line(correction):
+    """One bullet with the FAULT_FIELDS of a correction that carries them."""
+    fault = correction["fault"]
+    instruction = fault["instruction"]
+    where = f", `{instruction['path']}`, section \"{instruction['heading']}\"" if instruction else ""
+    return (f"- `{correction['event_id']}`: instruction fault "
+            f"**{fault['instruction_fault'] or 'unknown'}**{where}. "
+            f"Context verdict: **{fault['context_verdict'] or 'not assessed'}**.")
+
+
 def render_corrections(task):
     corrections = task["corrections"]
     lines = ["### Corrections", ""]
@@ -428,11 +451,13 @@ def render_corrections(task):
              *[number(c["counts"][field]) if field in c["counts"] else NOT_CARRIED
                for field, _ in fields]]
             for c in corrections]
-    return lines + table(["event_id", "Hop", *[label for _, label in fields]], rows) + [""]
+    lines += table(["event_id", "Hop", *[label for _, label in fields]], rows) + [""]
+    faults = [fault_line(c) for c in corrections if c["fault"]]
+    return lines + (faults + [""] if faults else [])
 
 
 def outcome_cell(counts, field):
-    """claims_fixed as written (a band or a count); a schema 0.2 count as a number."""
+    """claims_fixed as written (a band or a count); any other fix count as a number."""
     if field not in counts:
         return NOT_CARRIED
     if field == "claims_fixed":
@@ -453,6 +478,9 @@ def render_outcomes(task):
     if any(field != "claims_fixed" for field, _ in fields):
         notes.append("Unsupported claims, deliverable faults and process errors fixed are counts, "
                      "shown as recorded. They are not added up.")
+    if not fields:
+        notes.append("This trace schema version records no fix counts in the outcome, "
+                     "only in corrections.")
     lines += [" ".join(notes), ""]
     rows = [[f"`{o['event_id']}`", o["date"], *[outcome_cell(o["counts"], field) for field, _ in fields]]
             for o in outcomes]
@@ -613,10 +641,17 @@ HOW_TO_READ = [
     "\"(5 of 6 known)\" when some are missing.",
     "- Peak context is the highest value seen, not a sum.",
     "- Fix counts depend on the trace schema version. Schema 0.1 records one count, claims "
-    "fixed. Schema 0.2 splits it into unsupported claims, deliverable faults and process errors "
-    "fixed. Each is added up only over the events that record it, and they are never added "
-    "together, because the 0.1 count mixes the kinds that 0.2 keeps apart. `—` means the "
-    "event's schema version has no such count.",
+    "fixed. From schema 0.2 it is split into unsupported claims, deliverable faults and process "
+    "errors fixed. From schema 0.3 an outcome has no fix counts; only corrections do. "
+    "Each is added up only over the events that record it, and they are never added together, "
+    "because the 0.1 count mixes the kinds that 0.2 keeps apart. `—` means the event's schema "
+    "version has no such count.",
+    "- From schema 0.3, each correction says which instruction was behind the fault: a rule file "
+    "and a section. The instruction fault is **not_followed** (the text was right but was not "
+    "followed), **wrong** (the text was followed and led to the fault), **missing** (the text "
+    "should have covered this and did not), **none** (looked at, and no instruction was behind "
+    "it) or **unknown**. The context verdict says whether context pressure caused the fault: "
+    "**likely**, **possible** (assessed but not settled), **ruled_out** or **not assessed**.",
     "- Orchestrator sessions (`orchestrator_run`), from schema 0.2, are in the store but not in "
     "this report. Hop-run figures cover worker hops only.",
     "- The rule checks read each hop's `brief`, step list (`hop_steps`) and `hop_result`. **pass** "

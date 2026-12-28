@@ -1,9 +1,8 @@
 """Synthetic bundles for the tests, built from the pinned valid fixture.
 
-No text from a real bundle is used: events come from
-contracts/fixtures/valid/one_of_each_event.jsonl (schema 0.1) or
-contracts/fixtures/v0.2/valid/one_of_each_event.jsonl (schema 0.2), and artifact texts are
-generated here.
+No text from a real bundle is used: events come from the one_of_each_event.jsonl in
+contracts/fixtures/valid/ (schema 0.1), contracts/fixtures/v0.2/valid/ (schema 0.2) or
+contracts/fixtures/v0.3/valid/ (schema 0.3), and artifact texts are generated here.
 """
 import hashlib
 import json
@@ -16,7 +15,8 @@ import cli
 REPO = Path(__file__).resolve().parent.parent
 FIXTURES = REPO / "contracts" / "fixtures"
 TASK_ID = "example-task"
-VALID_DIRS = {"0.1": FIXTURES / "valid", "0.2": FIXTURES / "v0.2" / "valid"}
+VALID_DIRS = {"0.1": FIXTURES / "valid", "0.2": FIXTURES / "v0.2" / "valid",
+              "0.3": FIXTURES / "v0.3" / "valid"}
 
 
 def fixture_events(version="0.1"):
@@ -24,7 +24,7 @@ def fixture_events(version="0.1"):
 
     0.1 (9 events): task_opened, brief, hop_run, hop_result, gate, correction, rule_change,
     outcome, archived.
-    0.2 (11 events): task_opened, brief, hop_run, hop_steps, hop_result, orchestrator_run,
+    0.2 and 0.3 (11 events): task_opened, brief, hop_run, hop_steps, hop_result, orchestrator_run,
     gate, correction, rule_change, outcome, archived."""
     text = (VALID_DIRS[version] / "one_of_each_event.jsonl").read_text(encoding="utf-8")
     return [json.loads(line) for line in text.split("\n") if line.strip()]
@@ -149,15 +149,24 @@ def make_bundle(bundles_dir):
     return make
 
 
-@pytest.fixture
-def make_bundle_v0_2(make_bundle):
-    """make_bundle for schema 0.2: events default to the 0.2 fixture, and the manifest's
-    schema_version is 0.2 unless manifest_changes sets it."""
+def bundle_maker(make_bundle, version):
+    """make_bundle for a schema version: events default to its fixture, and the manifest's
+    schema_version is that version unless manifest_changes sets it."""
     def make(events=None, name=None, parent=None, manifest_changes=None, **options):
-        events = fixture_events("0.2") if events is None else events
-        changes = {"schema_version": "0.2", **(manifest_changes or {})}
+        events = fixture_events(version) if events is None else events
+        changes = {"schema_version": version, **(manifest_changes or {})}
         return make_bundle(events, name, parent, manifest_changes=changes, **options)
     return make
+
+
+@pytest.fixture
+def make_bundle_v0_2(make_bundle):
+    return bundle_maker(make_bundle, "0.2")
+
+
+@pytest.fixture
+def make_bundle_v0_3(make_bundle):
+    return bundle_maker(make_bundle, "0.3")
 
 
 class Exchange:

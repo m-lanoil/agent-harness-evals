@@ -2,7 +2,8 @@
 
 The format is the results schema in contracts/. The figures are computed by the report's own
 functions, so the two cannot disagree. As in the report, a null is unknown, not zero, and
-every figure keeps the event_ids it came from. No free text typed into the trace is copied.
+every figure keeps the event_ids it came from. No free text typed into the trace is copied,
+except the path and heading that name the instruction behind a correction.
 """
 import math
 
@@ -90,6 +91,16 @@ def task_gates(gates):
     }
 
 
+def correction_entry(event):
+    """One correction. The fault fields are null if its trace schema version has none."""
+    return {
+        "event_id": event["event_id"],
+        "time": utc_text(event["ts"]),
+        **dict.fromkeys(report.FAULT_FIELDS),
+        **report.fault_fields(event["data"]),
+    }
+
+
 def task_fix_counts(corrections):
     rows = [{"event_id": event["event_id"], "counts": report.fix_counts(event["data"])}
             for event in corrections]
@@ -157,7 +168,7 @@ def build_task(bundle, events):
         "date": task_date(of("outcome")),
         "workers": task_workers(of("brief")),
         "gates": task_gates(of("gate")),
-        "corrections": counted(ids(of("correction"))),
+        "corrections": [correction_entry(event) for event in of("correction")],
         "fix_counts": task_fix_counts(of("correction")),
         "worker_cost_usd": cost_total(of("hop_run")),
         "orchestrator_cost_usd": cost_total(of("orchestrator_run")),

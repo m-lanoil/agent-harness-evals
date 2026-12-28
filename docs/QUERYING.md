@@ -1,6 +1,6 @@
 # Querying the store
 
-This guide is for a script, or a Claude session, that reads the harness-evals store to check a report figure or to back a proposed change with evidence. The tables are described in `docs/STORE_SCHEMA.md`, and the event fields in `contracts/trace.v0.1.schema.json` and `contracts/trace.v0.2.schema.json`: each event row's `schema_version` says which one applies.
+This guide is for a script, or a Claude session, that reads the harness-evals store to check a report figure or to back a proposed change with evidence. The tables are described in `docs/STORE_SCHEMA.md`, and the event fields in `contracts/trace.v0.1.schema.json`, `contracts/trace.v0.2.schema.json` and `contracts/trace.v0.3.schema.json`: each event row's `schema_version` says which one applies.
 
 ## Ground rules
 
@@ -9,8 +9,8 @@ This guide is for a script, or a Claude session, that reads the harness-evals st
 - **A null is unknown, not zero.** In the trace, a metric that could not be measured is `null` (for example, a hop run rebuilt after its transcript was gone). Keep it apart from a real `0`: count the known values next to every sum, as the queries below do.
 - **Task-level events have no worker.** Most gates, and every correction, rule change and outcome, have `hop` NULL. They belong to the task, not to a worker.
 - **`outcome.claims_fixed` is not a number to add up.** It is a band (`0`, `1-3`, `4+`) or a count, as written. `correction.claims_fixed` is a count or null, and it can be summed.
-- **Fix counts depend on the schema version.** `claims_fixed` exists only in schema 0.1 events. Schema 0.2 events have `unsupported_claims_fixed`, `deliverable_faults_fixed` and `process_errors_fixed` instead, each a count or null, in both `correction` and `outcome`. Keep them in separate columns and totals. Never add the three together to compare with `claims_fixed`, and never split `claims_fixed` among them: the 0.1 count mixes the kinds that 0.2 separates. Since `json_extract` gives NULL both for a missing field and for a JSON null, count the events that carry a field with `count(json_type(data, '$.<field>'))`, or select `schema_version` next to it.
-- **Orchestrator sessions and step lists (schema 0.2).** An `orchestrator_run` event (`hop` NULL) is one orchestrator session: the fields of a `hop_run` plus `step_list`. A `hop_steps` event (`hop` set) is the step list of one hop. Both are stored. The report uses `hop_steps` for the rule checks (below) and does not show `orchestrator_run`. The results file (below) uses both.
+- **Fix counts depend on the schema version.** `claims_fixed` exists only in schema 0.1 events. From schema 0.2 there are `unsupported_claims_fixed`, `deliverable_faults_fixed` and `process_errors_fixed` instead, each a count or null: in both `correction` and `outcome` in 0.2, and only in `correction` from 0.3. Keep them in separate columns and totals. Never add the three together to compare with `claims_fixed`, and never split `claims_fixed` among them: the 0.1 count mixes the kinds that 0.2 separates. Since `json_extract` gives NULL both for a missing field and for a JSON null, count the events that carry a field with `count(json_type(data, '$.<field>'))`, or select `schema_version` next to it.
+- **Orchestrator sessions and step lists (from schema 0.2).** An `orchestrator_run` event (`hop` NULL) is one orchestrator session: the fields of a `hop_run` plus `step_list`. A `hop_steps` event (`hop` set) is the step list of one hop. Both are stored. The report uses `hop_steps` for the rule checks (below) and does not show `orchestrator_run`. The results file (below) uses both.
 - **`hop_run.tokens` is an object per model name.** Each model's value holds `input`, `output`, `cache_read` and `cache_creation`, any of which can be null. `tokens` itself is null when unknown.
 
 ## Opening the store
@@ -44,7 +44,7 @@ Always pass values as `?` parameters; never paste them into the SQL text.
 
 `events.data` is the event's `data` object as JSON text. SQLite's JSON functions read it in place:
 
-- `json_extract(data, '$.cost_usd')` returns an SQL value: a number, text, or NULL. It returns NULL both for a JSON `null` and for a missing field. Within one schema version the contract requires every field, so NULL means the trace holds `null`. Across versions a field can be missing (the fix counts above), so check `json_type` or `schema_version` there.
+- `json_extract(data, '$.cost_usd')` returns an SQL value: a number, text, or NULL. It returns NULL both for a JSON `null` and for a missing field. Within one schema version the contract requires every field, so NULL means the trace holds `null`. Across versions a field can be missing (the fix counts above, or the instruction fields of a correction before 0.3), so check `json_type` or `schema_version` there.
 - `json_type(data, '$.tokens')` returns `'null'`, `'object'`, `'integer'`, `'real'`, `'text'` and so on, and SQL NULL when the field is missing. Use it to find nulls explicitly.
 - `json_each(data, '$.tokens')` is a table with one row per model (columns `key` and `value`). Keep only rows where `json_type(data, '$.tokens') = 'object'`: on a `null` it returns that one null element as a row.
 - `data ->> '$.decision'` is a shorter form of `json_extract` for one value.
@@ -175,7 +175,22 @@ FROM events
 WHERE task_id = ? AND event = 'correction'
 ```
 
-For each count, `<field>_events` is how many corrections carry the field (the schema 0.1 ones for `claims_fixed`, the 0.2 ones for the other three), `<field>_known` how many of those hold a number, and `<field>` their sum. The report's "Claims fixed, added up: 2 (1 of 2 known)" is `claims_fixed` (2), `claims_fixed_known` (1) and `claims_fixed_events` (2). A count with `_events` 0 is left out of the report. When only some corrections carry it, the report adds "from n of the m corrections". A task's bundle has one schema version, so within one task this happens only if the store was built from rows by hand; across tasks it is normal.
+For each count, `<field>_events` is how many corrections carry the field (the schema 0.1 ones for `claims_fixed`, those from 0.2 on for the other three), `<field>_known` how many of those hold a number, and `<field>` their sum. The report's "Claims fixed, added up: 2 (1 of 2 known)" is `claims_fixed` (2), `claims_fixed_known` (1) and `claims_fixed_events` (2). A count with `_events` 0 is left out of the report. When only some corrections carry it, the report adds "from n of the m corrections". A task's bundle has one schema version, so within one task this happens only if the store was built from rows by hand; across tasks it is normal.
+
+### The instruction behind each correction (the report's list under "Corrections")
+
+```sql
+SELECT event_id, schema_version, hop, ts,
+       json_extract(data, '$.instruction.path') AS path,
+       json_extract(data, '$.instruction.heading') AS heading,
+       json_extract(data, '$.instruction_fault') AS instruction_fault,
+       json_extract(data, '$.context_verdict') AS context_verdict
+FROM events
+WHERE task_id = ? AND event = 'correction'
+ORDER BY line
+```
+
+One row per correction, in bundle order. The last four columns are from schema 0.3. For an older correction they are NULL because the fields do not exist, and the report shows no line for it. For a `0.3` row, NULL in `instruction_fault` means not known (the report prints **unknown**), and NULL in `context_verdict` means not assessed. `path` and `heading` are both NULL when no instruction is named. `none` in `instruction_fault` is a recorded answer: no instruction was behind the fault.
 
 ### Outcome of a task (the report's "Outcome")
 
@@ -191,7 +206,7 @@ WHERE task_id = ? AND event = 'outcome'
 ORDER BY line
 ```
 
-Show `claims_fixed` as it is written; do not sum it. For a `0.1` row the three 0.2 columns are NULL because the fields do not exist, and for a `0.2` row `claims_fixed` is NULL for the same reason. Only in a column the row's version has does NULL mean "not recorded". The report prints `—` for a field the version lacks and `unknown` for a recorded null.
+Show `claims_fixed` as it is written; do not sum it. For a `0.1` row the other three columns are NULL because the fields do not exist, and for a `0.2` row `claims_fixed` is NULL for the same reason. A `0.3` outcome has no fix counts at all, so all four are NULL; its corrections have them. Only in a column the row's version has does NULL mean "not recorded". The report prints `—` for a field the version lacks and `unknown` for a recorded null. When no outcome of the task has fix counts, it leaves the columns out and says so.
 
 ### Hop runs per worker, across all tasks (the report's "Hop runs by worker")
 
@@ -315,7 +330,8 @@ The figures come from the same functions as the report's, so the queries above g
 | `worker_cost_usd` | `task_hop_run_totals`: `cost_usd` and `cost_usd_known`; `null` is `hop_runs` less the known |
 | a hop's `cost_usd`, `peak_context_pct` | `task_hop_runs` |
 | `gates` | `task_gates_by_decision` |
-| `corrections`, `fix_counts` | `task_correction_totals`: `known` is `<field>_known`; `null` is `<field>_events` less the known |
+| `corrections` | `task_corrections`: one entry per row, in the same order; `time` is `ts` with six decimals |
+| `fix_counts` | `task_correction_totals`: `known` is `<field>_known`; `null` is `<field>_events` less the known |
 | `date` | `task_outcomes`: the last row |
 | `orchestrator_cost_usd`, `orchestrator_sessions` | `orchestrator_runs_of_task` (below): add up `cost_usd`. The report does not show these. |
 | a hop's `rules` | not in SQL: the rule checks above |
@@ -338,7 +354,7 @@ LEFT JOIN artifacts a ON a.sha256 = r.artifact_sha256
 WHERE r.event_id = ?
 ```
 
-**Orchestrator sessions of a task** (schema 0.2; parameter: task_id; `EXAMPLE_QUERIES["orchestrator_runs_of_task"]` in `src/store.py`):
+**Orchestrator sessions of a task** (from schema 0.2; parameter: task_id; `EXAMPLE_QUERIES["orchestrator_runs_of_task"]` in `src/store.py`):
 
 ```sql
 SELECT line, event_id, ts,
@@ -352,7 +368,7 @@ ORDER BY line
 
 `complete` is the text `'true'` or `'false'`. An incomplete step list is not scored; its `incomplete_reasons` say why. The rule checks are the one exception: they score each rule of a hop separately, and give unknown only where a step that is not known could change the answer.
 
-**Everything in one hop** (the brief, run, step list (schema 0.2), result and any hop-level gates):
+**Everything in one hop** (the brief, run, step list (from schema 0.2), result and any hop-level gates):
 
 ```sql
 SELECT line, event_id, event, fidelity, ts FROM events

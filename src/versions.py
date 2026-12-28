@@ -15,6 +15,7 @@ CONTRACTS_DIR = Path(__file__).resolve().parents[1] / "contracts"
 SCHEMA_FILES = {
     "0.1": "trace.v0.1.schema.json",
     "0.2": "trace.v0.2.schema.json",
+    "0.3": "trace.v0.3.schema.json",
 }
 
 # The format of the eval results, and the version that is written.

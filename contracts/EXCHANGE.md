@@ -40,13 +40,16 @@ Each side is told where the folder is by a setting. In harness-evals that is `--
 
 `coverage` lists every task that has a delivery: the delivery used, the sha256 of its `manifest.json`, and whether it was evaluated or refused. `tasks` holds only the evaluated ones.
 
-The results are facts. They hold no thresholds and no advice: the harness decides what they mean. They also leave out the free text typed into the trace, such as gate notes or what was wrong. The harness has that text and can join it by `task_id` and `event_id`.
+The results are facts. They hold no thresholds and no advice: the harness decides what they mean. They also leave out the free text typed into the trace, such as gate notes, what was wrong, the `cause` of a correction or the text fields of an `outcome`. The harness has that text and can join it by `task_id` and `event_id`. The one exception is the `path` and `heading` of a correction's `instruction`: they are references to a rule file, and the harness matches corrections on them.
 
 ### How to read them
 
 - **Null is unknown, never zero.**
 - **A total** is `{"value", "known", "null", "event_ids"}`. `value` adds the known values and is null when none is known. `known` and `null` count the events with and without a value, and `event_ids` lists all of them. 0 known and 0 null means that no event carries the figure, as with the orchestrator cost of a schema 0.1 task. Values are not rounded.
-- **Fix counts** depend on the trace schema version. `claims_fixed` is schema 0.1; the other three are 0.2. Never add them together or convert one into another.
+- **Fix counts** depend on the trace schema version. `claims_fixed` is schema 0.1; the other three are from 0.2. Never add them together or convert one into another.
+- **`corrections`** has one entry per correction, in the order of the bundle: `event_id`, `time`, `instruction`, `instruction_fault` and `context_verdict`. The last three are as recorded in the trace; `contracts/trace.v0.3.schema.json` defines their values. Corrections are not matched, counted or ranked here.
+- **A null in a correction** has a meaning per field. For a trace of schema 0.1 or 0.2 all three are null, because those versions do not record them; the task's `schema_version` tells. From 0.3, a null `instruction_fault` means not known, and a null `context_verdict` means not assessed. `instruction` is null when `instruction_fault` is null or `none`; `none` means that someone looked and no instruction was behind the fault.
+- **The time of a correction** is when it was recorded, not when the fault was made.
 - **Times** are UTC with six decimals, such as `2026-01-02T03:04:05.000000Z`. In this one form, text order is time order, so hops can be sorted across tasks. Leave out hops whose `time` is null.
 - **The time and commit of a hop** are those of its `brief`: when the worker was sent out, and the harness commit whose rules were then in force. If `harness_dirty` is true, there were uncommitted changes, and the commit alone does not name those rules.
 - **The time of an orchestrator session** is when it ended.
@@ -61,7 +64,7 @@ Each has its own version, and the main copy of both is in harness-evals. The har
 
 | Format | Written by | Version field | Schema |
 |---|---|---|---|
-| Trace contract | the harness | `schema_version`, 0.1 or 0.2 | `contracts/trace.v0.1.schema.json`, `contracts/trace.v0.2.schema.json` |
+| Trace contract | the harness | `schema_version`, 0.1, 0.2 or 0.3 | `contracts/trace.v0.1.schema.json`, `contracts/trace.v0.2.schema.json`, `contracts/trace.v0.3.schema.json` |
 | Results | harness-evals | `results_version`, 0.1 | `contracts/results.v0.1.schema.json` |
 
 **Results 0.1 is a draft.** It may change without a new version until the harness first reads it. After that, a change needs a new version.

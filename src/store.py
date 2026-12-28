@@ -133,9 +133,11 @@ RESULTS_QUERIES = {
 # arithmetic in src/report.py; tests/test_report.py checks that these agree with it.
 # task_steps and task_recorded_checks give the input of the rule checks, not their results:
 # those are computed in src/rule_checks.py.
-# Schema 0.1 claims_fixed and the three schema 0.2 counts that replace it are separate
+# Schema 0.1 claims_fixed and the three counts that replace it from schema 0.2 are separate
 # columns: no query adds one kind to the other. A *_events column counts the events that
 # carry the field at all (json_type is NULL only when the field is absent).
+# The last four columns of task_corrections are from schema 0.3. They are NULL both for an
+# older correction and for a recorded null; schema_version tells the two apart.
 FIGURE_QUERIES = {
     "task_hop_runs": """
 SELECT e.hop, w.worker, e.fidelity, e.event_id,
@@ -213,6 +215,15 @@ SELECT count(*) AS corrections,
        group_concat(event_id, ', ') AS event_ids
 FROM events
 WHERE task_id = ? AND event = 'correction'""",
+    "task_corrections": """
+SELECT event_id, schema_version, hop, ts,
+       json_extract(data, '$.instruction.path') AS path,
+       json_extract(data, '$.instruction.heading') AS heading,
+       json_extract(data, '$.instruction_fault') AS instruction_fault,
+       json_extract(data, '$.context_verdict') AS context_verdict
+FROM events
+WHERE task_id = ? AND event = 'correction'
+ORDER BY line""",
     "task_outcomes": """
 SELECT event_id, schema_version,
        json_extract(data, '$.date') AS date,
