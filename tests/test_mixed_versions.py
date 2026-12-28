@@ -15,7 +15,8 @@ V0_2_COUNTS = ("unsupported_claims_fixed", "deliverable_faults_fixed", "process_
 HEADINGS = {
     "# Harness eval report", "## How to read this report", f"## Task `{NEW}`", f"## Task `{OLD}`",
     "### Hop runs", "### Tokens by model", "### Gates", "### Corrections", "### Outcome",
-    "## Per worker", "### Hop runs by worker", "### Tokens by worker", "### Gates by worker",
+    "### Late events", "### Rule checks", "## Rule checks", "### Rule checks by rule",
+    "### Rule checks by worker", "## Per worker", "### Hop runs by worker", "### Tokens by worker", "### Gates by worker",
 }
 
 
@@ -137,8 +138,8 @@ def test_figure_queries_agree_with_the_report_on_fix_counts(make_bundle, make_bu
 
 # --- report: text ------------------------------------------------------------
 
-def test_report_runs_on_the_mixed_store_with_no_new_sections(make_bundle, make_bundle_v0_2, events,
-                                                             events_v0_2, moved_to_task, tmp_path):
+def test_report_runs_on_the_mixed_store(make_bundle, make_bundle_v0_2, events, events_v0_2,
+                                        moved_to_task, tmp_path):
     db = mixed_store(tmp_path, make_bundle, make_bundle_v0_2, events, events_v0_2, moved_to_task)
     text = report.report_text(db)
     assert {line for line in text.splitlines() if line.startswith("#")} == HEADINGS
@@ -151,8 +152,8 @@ def test_report_runs_on_the_mixed_store_with_no_new_sections(make_bundle, make_b
     assert "| `new-task-8` | 1 | 0 | 1 | 0 |" in text
     assert "| event_id | Date | Unsupported claims fixed | Deliverable faults fixed | Process errors fixed |" in text
     assert "| `new-task-10` | 2026-12-01 | 0 | 1 | 0 |" in text
-    # hop_steps and orchestrator_run are stored but not reported
-    assert f"`{NEW}-4`" not in text
+    # hop_steps is cited by the rule checks; orchestrator_run is stored but not reported
+    assert f"`{NEW}-4`" in text
     assert f"`{NEW}-6`" not in text
 
 

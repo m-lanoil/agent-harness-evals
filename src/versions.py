@@ -40,3 +40,8 @@ def validator_for(version, table=None, contracts_dir=None):
         Draft202012Validator.check_schema(schema)
         _validators[key] = Draft202012Validator(schema)
     return _validators[key]
+
+
+def defines_event(version, name):
+    """Whether version's schema has an event called name; raise UnknownSchemaVersion as above."""
+    return name in validator_for(version).schema["properties"]["event"]["enum"]

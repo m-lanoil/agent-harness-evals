@@ -16,3 +16,4 @@ dev = [
 [tool.pytest.ini_options]
 # The modules in src/ are imported directly (no package), so tests need src/ on the path.
 pythonpath = ["src"]
+testpaths = ["tests"]
