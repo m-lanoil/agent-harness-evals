@@ -9,8 +9,14 @@ Corrections and outcomes carry fix counts that differ by schema version: schema 
 claims_fixed, schema 0.2 has unsupported_claims_fixed, deliverable_faults_fixed and
 process_errors_fixed. Each is kept, totalled and shown on its own, only for the events that
 carry it; one is never converted into another.
+
+The rule checks (src/rule_checks.py) are computed here, from the brief, hop_steps and
+hop_result events, each time the report is made; the store does not hold their results.
 """
+import rule_checks
 import store
+from bundle import late_events
+from versions import defines_event
 
 METRICS = (
     ("cost_usd", "Cost (USD)", "sum"),
@@ -35,6 +41,12 @@ FIX_COUNTS = (
     ("deliverable_faults_fixed", "Deliverable faults fixed"),
     ("process_errors_fixed", "Process errors fixed"),
 )
+RESULT_LABELS = {
+    rule_checks.PASS: "pass",
+    rule_checks.MISS: "miss",
+    rule_checks.UNKNOWN: "unknown",
+    rule_checks.NOT_APPLICABLE: "not applicable",
+}
 NOT_CARRIED = "—"
 NO_BRIEF = "(no brief)"
 NO_HOP = "(no hop)"
@@ -143,8 +155,76 @@ def summarise_gates(gates):
     return {"count": len(gates), "by_decision": by_decision}
 
 
+def late_event_rows(order):
+    """{task_id: [{"event_id", "line", "text"}]} of the late events, from the order rows."""
+    by_task = {}
+    for event in order:
+        by_task.setdefault(event["task_id"], []).append((event["line"], event))
+    found = {}
+    for task_id, rows in by_task.items():
+        event_ids = {line: event["event_id"] for line, event in rows}
+        found[task_id] = [{"event_id": event_ids[line], "line": line, "text": text}
+                          for line, text in late_events(rows)]
+    return found
+
+
+def check_hops(hop_events):
+    """One entry per hop that has a brief: its worker, its rule check results and the
+    event_ids they were computed from."""
+    by_hop = {}
+    for event in hop_events:
+        if event["hop"] is not None:
+            by_hop.setdefault((event["task_id"], event["hop"]), {})[event["event"]] = event
+    hops = []
+    for (task_id, hop), found in sorted(by_hop.items()):
+        brief = found.get("brief")
+        if brief is None:
+            continue
+        step_list, hop_result = found.get("hop_steps"), found.get("hop_result")
+        if defines_event(brief["schema_version"], "hop_steps"):
+            results = rule_checks.check_hop(
+                brief["data"]["fetch_budget"],
+                step_list["data"] if step_list else None,
+                hop_result["data"]["checks"] if hop_result else None,
+            )
+        else:
+            results = {key: rule_checks.outcome(
+                rule_checks.NOT_APPLICABLE,
+                f"Schema {brief['schema_version']} records no step lists.",
+            ) for key, _ in rule_checks.RULES}
+        hops.append({
+            "task_id": task_id,
+            "hop": hop,
+            "worker": brief["data"]["worker"],
+            "results": results,
+            "event_ids": [event["event_id"] for event in (brief, step_list, hop_result) if event],
+        })
+    return hops
+
+
+def count_results(hops):
+    """[{"key", "counts": {result: number of hops}}], one per rule."""
+    return [{
+        "key": key,
+        "counts": {result: sum(1 for hop in hops if hop["results"][key]["result"] == result)
+                   for result in rule_checks.RESULTS},
+    } for key, _ in rule_checks.RULES]
+
+
+def summarise_rule_checks(hops):
+    workers = sorted({hop["worker"] for hop in hops})
+    return {
+        "hops": hops,
+        "rules": count_results(hops),
+        "workers": [{"worker": worker,
+                     "rules": count_results([hop for hop in hops if hop["worker"] == worker])}
+                    for worker in workers],
+    }
+
+
 def build(inputs):
-    """The report's figures from Store.report_inputs()."""
+    """The report's figures from Store.report_inputs(). Without "hop_events" and "order"
+    there are no rule checks and no late events."""
     workers = worker_index(inputs["workers"])
     tasks = {row["task_id"]: {"row": row, "runs": [], "gates": [], "corrections": [], "outcomes": []}
              for row in inputs["tasks"]}
@@ -175,6 +255,7 @@ def build(inputs):
                 "counts": fix_counts(data),
             })
 
+    late = late_event_rows(inputs.get("order", []))
     report_tasks = []
     for task in tasks.values():
         runs = sorted(task["runs"], key=lambda run: (run["hop"] is None, run["hop"] or 0, run["line"]))
@@ -190,6 +271,7 @@ def build(inputs):
             "corrections": task["corrections"],
             "fixed": fix_totals(task["corrections"]),
             "outcomes": task["outcomes"],
+            "late_events": late.get(task["row"]["task_id"], []),
         })
 
     all_runs = [run for task in report_tasks for run in task["runs"]]
@@ -209,6 +291,7 @@ def build(inputs):
             "corrections": sum(len(task["corrections"]) for task in report_tasks),
             "outcomes": sum(len(task["outcomes"]) for task in report_tasks),
         },
+        "rule_checks": summarise_rule_checks(check_hops(inputs.get("hop_events", []))),
     }
 
 
@@ -376,7 +459,85 @@ def render_outcomes(task):
     return lines + table(["event_id", "Date", *[label for _, label in fields]], rows) + [""]
 
 
-def render_task(task):
+def render_late_events(task):
+    lines = ["### Late events", ""]
+    if not task["late_events"]:
+        return lines + ["No late events.", ""]
+    lines += ["Events that are out of order in the export. "
+              "`validate` gives the same warnings.", ""]
+    return lines + [f"- {late['text']}: `{late['event_id']}`" for late in task["late_events"]] + [""]
+
+
+def render_hop_checks(hops):
+    """The rule checks of one task: a row per hop, then a line per miss and per unknown."""
+    lines = ["### Rule checks", ""]
+    if not hops:
+        return lines + ["No hop with a `brief`.", ""]
+    header = ["Hop", "Worker", *[label for _, label in rule_checks.RULES], "event_ids"]
+    rows = [[hop["hop"], hop["worker"],
+             *[RESULT_LABELS[hop["results"][key]["result"]] for key, _ in rule_checks.RULES],
+             id_list(hop["event_ids"])] for hop in hops]
+    lines += table(header, rows) + [""]
+    notes = []
+    for hop in hops:
+        for key, label in rule_checks.RULES:
+            found = hop["results"][key]
+            if found["result"] not in (rule_checks.MISS, rule_checks.UNKNOWN):
+                continue
+            steps = ", ".join(str(n) for n in found["steps"]) or "none"
+            notes.append(f"- Hop {hop['hop']}, {label}: **{RESULT_LABELS[found['result']]}**. "
+                         f"{' '.join(found['reason'].split())} Steps: {steps}. "
+                         f"Events: {id_list(hop['event_ids'])}.")
+    return lines + (notes + [""] if notes else [])
+
+
+def misses_cell(counts):
+    """The misses against the hops whose result is known, as "3 of 5 known"."""
+    misses = counts[rule_checks.MISS]
+    return f"{misses} of {misses + counts[rule_checks.PASS]} known"
+
+
+def count_cells(counts):
+    return [misses_cell(counts), *[counts[result] for result in rule_checks.RESULTS]]
+
+
+def render_rule_checks(checks):
+    lines = [
+        "## Rule checks",
+        "",
+        "The results of the hops above, per rule and per worker. **A miss does not by itself mean "
+        "the worker was wrong.** For each rule that is often missed there is one decision to make: "
+        "fix the worker, change the rule, or drop it.",
+        "",
+    ]
+    hops = checks["hops"]
+    if not hops:
+        return lines + ["No hop with a `brief`.", ""]
+    labels = dict(rule_checks.RULES)
+    header = ["Misses", *[RESULT_LABELS[result].capitalize() for result in rule_checks.RESULTS]]
+
+    lines += ["### Rule checks by rule", ""]
+    lines += table(["Rule", *header],
+                   [[labels[rule["key"]], *count_cells(rule["counts"])] for rule in checks["rules"]])
+    lines += ["", "The events behind the misses:", ""]
+    for key, label in rule_checks.RULES:
+        ids = [event_id for hop in hops if hop["results"][key]["result"] == rule_checks.MISS
+               for event_id in hop["event_ids"]]
+        lines.append(f"- **{label}**: {id_list(ids)}")
+
+    lines += ["", "### Rule checks by worker", ""]
+    lines += table(["Worker", "Rule", *header],
+                   [[worker["worker"], labels[rule["key"]], *count_cells(rule["counts"])]
+                    for worker in checks["workers"] for rule in worker["rules"]])
+    lines += ["", "The events of each worker's hops:", ""]
+    for worker in checks["workers"]:
+        ids = [event_id for hop in hops if hop["worker"] == worker["worker"]
+               for event_id in hop["event_ids"]]
+        lines.append(f"- **{worker['worker']}**: {id_list(ids)}")
+    return lines + [""]
+
+
+def render_task(task, hops):
     exported = task["exported_at"] or "unknown"
     lines = [
         f"## Task `{task['task_id']}`",
@@ -391,6 +552,8 @@ def render_task(task):
     lines += render_gates(task)
     lines += render_corrections(task)
     lines += render_outcomes(task)
+    lines += render_late_events(task)
+    lines += render_hop_checks(hops)
     return lines
 
 
@@ -439,7 +602,7 @@ def render_workers(report):
 HOW_TO_READ = [
     "## How to read this report",
     "",
-    "- The figures come from four kinds of trace event. A `hop_run` is one worker run: its cost, "
+    "- The totals come from four kinds of trace event. A `hop_run` is one worker run: its cost, "
     "turns, tool and MCP calls, duration, peak context and tokens. A `gate` is a decision on the "
     "work: approved, revised or rejected. A `correction` is a fix made after a deliverable was "
     "handed over. An `outcome` is the task's track-record row.",
@@ -454,8 +617,17 @@ HOW_TO_READ = [
     "fixed. Each is added up only over the events that record it, and they are never added "
     "together, because the 0.1 count mixes the kinds that 0.2 keeps apart. `—` means the "
     "event's schema version has no such count.",
-    "- Orchestrator sessions (`orchestrator_run`) and step lists (`hop_steps`), from schema 0.2, "
-    "are in the store but not in this report. Hop-run figures cover worker hops only.",
+    "- Orchestrator sessions (`orchestrator_run`), from schema 0.2, are in the store but not in "
+    "this report. Hop-run figures cover worker hops only.",
+    "- The rule checks read each hop's `brief`, step list (`hop_steps`) and `hop_result`. **pass** "
+    "means the trace shows the rule was followed, and **miss** that it was not. **unknown** means "
+    "the trace cannot settle it. **not applicable** means the rule does not apply to the hop, for "
+    "example a fetch rule when no page was fetched, or that the hop's schema version (0.1) has no "
+    "step lists. Misses are counted against the known results, pass and miss, only.",
+    "- What a shell command reads is not recorded, and a search (`Grep`) over a whole folder names "
+    "only the folder. When one of them could have read the file a rule asks for, the result is "
+    "unknown. Pages fetched by a shell command are not seen, so the fetch rules "
+    "do not count them.",
     "- Every figure sits next to the `event_id`s it was computed from. `docs/QUERYING.md` shows "
     "how to look up any of them, and how to recompute each figure in SQL.",
     "",
@@ -474,7 +646,9 @@ def render(report, source):
         *HOW_TO_READ,
     ]
     for task in tasks:
-        lines += render_task(task)
+        lines += render_task(task, [hop for hop in report["rule_checks"]["hops"]
+                                    if hop["task_id"] == task["task_id"]])
+    lines += render_rule_checks(report["rule_checks"])
     lines += render_workers(report)
     return "\n".join(lines).rstrip("\n") + "\n"
 

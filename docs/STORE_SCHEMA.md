@@ -130,7 +130,7 @@ LEFT JOIN artifacts a ON a.sha256 = r.artifact_sha256
 WHERE r.event_id = ?
 ```
 
-The eval report reads through `Store.report_inputs()` (`REPORT_QUERIES` in `store.py`) and adds no table. `docs/QUERYING.md` holds the SQL behind each report figure (`FIGURE_QUERIES`).
+The eval report reads through `Store.report_inputs()` (`REPORT_QUERIES` in `store.py`) and adds no table. Besides the events behind its totals, it reads each hop's `brief`, `hop_steps` and `hop_result` for the rule checks, and the order of all events for the list of late events. The results of both are computed when the report is made and are not stored. `docs/QUERYING.md` holds the SQL behind each report figure (`FIGURE_QUERIES`).
 
 ## Ingest rules
 - A bundle with any check error is refused (see `docs/BUNDLE_CHECKS.md`).

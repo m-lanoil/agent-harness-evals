@@ -83,10 +83,10 @@ An artifact map entry:
 
 These checks use file order and count only events that passed the schema.
 
-- `task_opened` is the first event. Every `task_opened` elsewhere is a problem, and so is a bundle with no `task_opened`.
-- Per hop (the `hop` value, `null` included), the first `brief` comes before every `hop_run`, `hop_steps` (schema 0.2) and `hop_result` of that hop. A `hop_run`, `hop_steps` or `hop_result` whose hop has no `brief` is a problem.
+- `task_opened` is the first event. A `task_opened` elsewhere is a late event: a **warning**. A bundle with no `task_opened` is an **error**.
+- Per hop (the `hop` value, `null` included), the first `brief` comes before every `hop_run`, `hop_steps` (schema 0.2) and `hop_result` of that hop. One that comes before the brief is also reported as a late event: a **warning**. A `hop_run`, `hop_steps` or `hop_result` whose hop has no `brief` is an **error**.
 - `orchestrator_run` (schema 0.2) is task-level: its `hop` is always `null`. Like a gate, it is ordered only by the two task-wide rules: after `task_opened` and before `archived`. It is not tied to any hop or brief.
-- `archived`, if present, is the last event.
+- `archived`, if present, is the last event. Any event after it makes this an **error**.
 - Nothing else is ordered. `outcome` need not be last; a `correction` may follow it. Hops may interleave, and gates and orchestrator runs may come anywhere between `task_opened` and `archived`. Within a hop, `hop_run`, `hop_steps` and `hop_result` are not ordered against each other.
 
 Where the schema 0.2 rules come from:
@@ -94,6 +94,8 @@ Where the schema 0.2 rules come from:
 - From the first 0.2 bundle: each hop's one `hop_steps` follows that hop's brief, so it gets the same brief-first rule as `hop_run`. The `orchestrator_run` events sit between hops and inside them, such as one between hop 5's brief and its `hop_run`, so no order is set for them beyond the task-wide rules.
 - Not made a rule: in that bundle `hop_steps` follows its `hop_run` directly and carries the same `ts`. The exporter sorts by `ts`, so the order of the two depends on how it breaks the tie, and one bundle does not settle it.
 
-An ordering problem that involves an event with `fidelity: reconstructed` is a **warning**. Otherwise it is an **error**. The events involved are: the misplaced event and the first event (task_opened); the hop event and that hop's first brief; the archived event and every event after it.
+Late events are warnings because the bundle still holds everything; only its order is off. There is one warning per late event, and the report lists the same ones (`late_events` in `src/bundle.py` finds them for both).
 
-Why this is lenient: the exporter sorts by `ts`, and a reconstructed `hop_run` carries the time it was rebuilt, so it can sit after later hops' events.
+An ordering error becomes a **warning** when it involves an event with `fidelity: reconstructed`. The events involved are: the hop event that has no brief; the archived event and every event after it. Every ordering warning that involves a reconstructed event ends with "(involves a reconstructed event)"; for a late event, the events involved are the misplaced `task_opened` and the first event, or the hop event and that hop's first brief.
+
+Why reconstructed events are treated leniently: the exporter sorts by `ts`, and a reconstructed `hop_run` carries the time it was rebuilt, so it can sit after later hops' events.

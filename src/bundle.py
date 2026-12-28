@@ -394,46 +394,74 @@ def check_refs(check, mapped):
 # (d) ordering
 # ---------------------------------------------------------------------------
 
-def report_order(check, text, involved):
-    """An ordering problem is a warning if it involves a reconstructed event, else an error."""
+def order_text(text, involved):
+    """text, with a note when one of the events involved is reconstructed."""
     if any(event["fidelity"] == RECONSTRUCTED for event in involved):
-        check.warning(f"{text} (involves a reconstructed event)")
+        return f"{text} (involves a reconstructed event)"
+    return text
+
+
+def report_order(check, text, involved):
+    """An ordering problem that is a warning if it involves a reconstructed event, else an error."""
+    if any(event["fidelity"] == RECONSTRUCTED for event in involved):
+        check.warning(order_text(text, involved))
     else:
         check.error(text)
+
+
+def first_briefs(rows):
+    """{hop: (line, brief event)} of the first brief of each hop."""
+    found = {}
+    for number, event in rows:
+        if event["event"] == "brief" and event["hop"] not in found:
+            found[event["hop"]] = (number, event)
+    return found
+
+
+def late_events(rows):
+    """[(line, text)] for every task_opened that is not the first event, then every
+    HOP_ORDERED event that comes before its hop's first brief.
+
+    rows is [(line, event)] in file order; an event needs only event, hop and fidelity."""
+    if not rows:
+        return []
+    first_number, first = rows[0]
+    found = []
+    for number, event in rows:
+        if event["event"] == "task_opened" and number != first_number:
+            found.append((number, order_text(
+                f"ordering: line {number} task_opened is not the first event "
+                f"(line {first_number} is {first['event']})", [event, first])))
+    briefs = first_briefs(rows)
+    for number, event in rows:
+        if event["event"] not in HOP_ORDERED or event["hop"] not in briefs:
+            continue
+        brief_number, brief = briefs[event["hop"]]
+        if brief_number > number:
+            found.append((number, order_text(
+                f"ordering: line {number} {event['event']} of hop {event['hop']} comes before "
+                f"that hop's brief (line {brief_number})", [event, brief])))
+    return found
 
 
 def check_order(check):
     """task_opened first; per hop, the first brief before that hop's hop_run, hop_steps and
     hop_result; archived, if present, last. File order; only events that passed the schema
-    count."""
+    count. A late event is a warning; a missing task_opened or brief, or an archived that is
+    not last, is an error."""
     events = check.events
     if not events:
         return
-    first_number, first = events[0]
-
-    opened = [(number, event) for number, event in events if event["event"] == "task_opened"]
-    if not opened:
+    if not any(event["event"] == "task_opened" for _, event in events):
         check.error("ordering: there is no task_opened event")
-    for number, event in opened:
-        if number != first_number:
-            report_order(check, f"ordering: line {number} task_opened is not the first event "
-                                f"(line {first_number} is {first['event']})", [event, first])
+    for _, text in late_events(events):
+        check.warning(text)
 
-    first_brief = {}
+    briefs = first_briefs(events)
     for number, event in events:
-        if event["event"] == "brief" and event["hop"] not in first_brief:
-            first_brief[event["hop"]] = (number, event)
-    for number, event in events:
-        if event["event"] not in HOP_ORDERED:
-            continue
-        hop = event["hop"]
-        if hop not in first_brief:
-            report_order(check, f"ordering: line {number} {event['event']} of hop {hop} has no brief",
-                         [event])
-        elif first_brief[hop][0] > number:
-            brief_number, brief = first_brief[hop]
-            report_order(check, f"ordering: line {number} {event['event']} of hop {hop} comes before "
-                                f"that hop's brief (line {brief_number})", [event, brief])
+        if event["event"] in HOP_ORDERED and event["hop"] not in briefs:
+            report_order(check, f"ordering: line {number} {event['event']} of hop {event['hop']} "
+                                f"has no brief", [event])
 
     for index, (number, event) in enumerate(events):
         if event["event"] == "archived" and index < len(events) - 1:

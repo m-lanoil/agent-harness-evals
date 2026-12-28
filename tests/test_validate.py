@@ -237,10 +237,13 @@ def test_unlisted_artifact_file_is_a_warning(make_bundle):
 
 # --- (d) ordering ------------------------------------------------------------
 
-def test_task_opened_not_first_is_an_error(make_bundle, events):
+def test_task_opened_not_first_is_a_warning(make_bundle, events):
     events[0], events[1] = events[1], events[0]
-    found = errors(check_bundle(make_bundle(events, name="example-task")))
-    assert "ordering: line 2 task_opened is not the first event (line 1 is brief)" in found
+    folder = make_bundle(events, name="example-task")
+    check = check_bundle(folder)
+    assert check.errors == []
+    assert warnings(check) == ["ordering: line 2 task_opened is not the first event (line 1 is brief)"]
+    assert validate(folder) == 0
 
 
 def test_task_opened_not_first_and_reconstructed_is_a_warning(make_bundle, events):
@@ -259,10 +262,11 @@ def test_no_task_opened_is_an_error(make_bundle, events):
     assert "ordering: there is no task_opened event" in found
 
 
-def test_hop_run_before_its_brief_is_an_error(make_bundle, events):
+def test_hop_run_before_its_brief_is_a_warning(make_bundle, events):
     events[1], events[2] = events[2], events[1]
-    found = errors(check_bundle(make_bundle(events)))
-    assert "ordering: line 2 hop_run of hop 1 comes before that hop's brief (line 3)" in found
+    check = check_bundle(make_bundle(events))
+    assert check.errors == []
+    assert warnings(check) == ["ordering: line 2 hop_run of hop 1 comes before that hop's brief (line 3)"]
 
 
 def test_reconstructed_hop_run_before_its_brief_is_a_warning(make_bundle, events):

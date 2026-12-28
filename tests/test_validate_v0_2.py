@@ -181,10 +181,11 @@ def test_a_nested_ref_is_checked_against_the_map(tmp_path):
 
 # --- (d) ordering: hop_steps -------------------------------------------------
 
-def test_hop_steps_before_its_brief_is_an_error(make_bundle_v0_2, events_v0_2):
+def test_hop_steps_before_its_brief_is_a_warning(make_bundle_v0_2, events_v0_2):
     events_v0_2.insert(1, events_v0_2.pop(3))
-    found = errors(check_bundle(make_bundle_v0_2(events_v0_2)))
-    assert found == ["ordering: line 2 hop_steps of hop 1 comes before that hop's brief (line 3)"]
+    check = check_bundle(make_bundle_v0_2(events_v0_2))
+    assert check.errors == []
+    assert warnings(check) == ["ordering: line 2 hop_steps of hop 1 comes before that hop's brief (line 3)"]
 
 
 def test_reconstructed_hop_steps_before_its_brief_is_a_warning(make_bundle_v0_2, events_v0_2):
@@ -232,10 +233,11 @@ def test_orchestrator_run_may_come_anywhere_between_task_opened_and_archived(mak
     assert check_bundle(make_bundle_v0_2(ordered)).problems == []
 
 
-def test_orchestrator_run_before_task_opened_is_an_error(make_bundle_v0_2, events_v0_2):
+def test_orchestrator_run_before_task_opened_is_a_warning(make_bundle_v0_2, events_v0_2):
     events_v0_2.insert(0, events_v0_2.pop(5))
-    found = errors(check_bundle(make_bundle_v0_2(events_v0_2)))
-    assert found == ["ordering: line 2 task_opened is not the first event (line 1 is orchestrator_run)"]
+    check = check_bundle(make_bundle_v0_2(events_v0_2))
+    assert check.errors == []
+    assert warnings(check) == ["ordering: line 2 task_opened is not the first event (line 1 is orchestrator_run)"]
 
 
 def test_orchestrator_run_after_archived_is_an_error(make_bundle_v0_2, events_v0_2):

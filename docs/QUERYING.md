@@ -10,7 +10,7 @@ This guide is for a script, or a Claude session, that reads the harness-evals st
 - **Task-level events have no worker.** Most gates, and every correction, rule change and outcome, have `hop` NULL. They belong to the task, not to a worker.
 - **`outcome.claims_fixed` is not a number to add up.** It is a band (`0`, `1-3`, `4+`) or a count, as written. `correction.claims_fixed` is a count or null, and it can be summed.
 - **Fix counts depend on the schema version.** `claims_fixed` exists only in schema 0.1 events. Schema 0.2 events have `unsupported_claims_fixed`, `deliverable_faults_fixed` and `process_errors_fixed` instead, each a count or null, in both `correction` and `outcome`. Keep them in separate columns and totals. Never add the three together to compare with `claims_fixed`, and never split `claims_fixed` among them: the 0.1 count mixes the kinds that 0.2 separates. Since `json_extract` gives NULL both for a missing field and for a JSON null, count the events that carry a field with `count(json_type(data, '$.<field>'))`, or select `schema_version` next to it.
-- **Orchestrator sessions and step lists (schema 0.2).** An `orchestrator_run` event (`hop` NULL) is one orchestrator session: the fields of a `hop_run` plus `step_list`. A `hop_steps` event (`hop` set) is the step list of one hop. Both are stored, and the report does not use them yet.
+- **Orchestrator sessions and step lists (schema 0.2).** An `orchestrator_run` event (`hop` NULL) is one orchestrator session: the fields of a `hop_run` plus `step_list`. A `hop_steps` event (`hop` set) is the step list of one hop. Both are stored. The report uses `hop_steps` for the rule checks (below) and does not use `orchestrator_run` yet.
 - **`hop_run.tokens` is an object per model name.** Each model's value holds `input`, `output`, `cache_read` and `cache_creation`, any of which can be null. `tokens` itself is null when unknown.
 
 ## Opening the store
@@ -236,6 +236,74 @@ ORDER BY w.worker, json_extract(e.data, '$.decision')
 
 Task-level gates (`hop` NULL) never match the join, so they are left out here, as in the report.
 
+## Rule checks
+
+For each hop, the report says whether five harness rules were followed. The results are computed in `src/rule_checks.py` when the report is made, **not in SQL**, and are not stored. The two queries at the end of this section return the recorded input, to check a result by hand.
+
+A result is one of:
+- **pass**: the trace shows the rule was followed.
+- **miss**: the trace shows it was not. A miss does not by itself mean the worker was wrong. For a rule that is often missed, the decision is to fix the worker, change the rule, or drop it.
+- **unknown**: the trace cannot settle it.
+- **not applicable**: the rule does not apply to the hop.
+
+Terms:
+- **Hop**: a non-null `hop` that has a `brief`. If the schema version has no `hop_steps` event (0.1), all five rules are not applicable. If the version has it but the hop's event is absent, every rule except source registration is unknown.
+- **Ran**: a step whose `result` is not `refused`. Refused steps are ignored everywhere. Steps are taken in order of `n`, and subagent steps (`sidechain`) count with the hop's own.
+- **Names a file**: the last path segment of `target` equals the file name exactly.
+- **Searches the folder of a file**: a `Grep` step with the result `succeeded` or `unknown` whose `target` is null (the repo root), `.`, or the folder that holds the file: `logs` for `KB_STALENESS_LOG.md`, `workers` for `WORKER_STANDARDS.md`. A leading `./` and trailing `/` are ignored.
+- **Unseen steps**: `incomplete_reasons` holds anything except `step_not_fully_known`, such as `missing_transcript`, so steps may be absent from the list.
+- **Fetch calls**: `fetch_url`, `fetch_docs`, `search_docs` and `crawl_docs`, each with the prefix `mcp__docs_fetcher__`, and `WebFetch`.
+
+The staleness log, checkpoint and budget rules apply when a fetch call succeeded. When none did, they are unknown if a fetch call has the result `unknown` or there are unseen steps, and otherwise not applicable.
+
+For each rule, the first line that matches decides:
+
+| Rule (key) | Result |
+|---|---|
+| Staleness log consulted (`staleness_log`) | 1. Unseen steps: unknown. 2. Before the first fetch call that ran, a step that succeeded names `KB_STALENESS_LOG.md`: pass. 3. Before it, a step with the result `unknown` names the log, a step with `reads_recorded` false ran, or a step searches the folder of the log: unknown. 4. Miss. |
+| Fetch checkpoint (`fetch_checkpoint`) | 1. Unseen steps, or a fetch or `get_fetch_stats` step that is not fully known: unknown. 2. More than 3 fetch calls in a row, failed ones included, with no `get_fetch_stats` between them: miss. 3. Pass. |
+| Fetch budget (`fetch_budget`) | 1. The brief's `fetch_budget` is null, or a fetch step is not fully known: unknown. 2. The distinct targets of successful fetch calls exceed the budget: miss. 3. The number of pages is not certain: unknown. 4. Pass. |
+| Source registration (`source_registration`) | Copied from the one `hop_result` check whose `rule` is `source registration`: `fail` becomes miss, the rest keep their meaning. No `hop_result`, no such check, or more than one: unknown. |
+| Standards read (`standards_read`) | 1. A `Read` or `Grep` that succeeded names `WORKER_STANDARDS.md`: pass. 2. Unseen steps, or a step with the result `unknown` names it, or a step with `reads_recorded` false ran, or a step searches the folder of the standards file: unknown. 3. Miss. |
+
+The number of pages is not certain when there are unseen steps, a crawl succeeded (the trace names only its start page), a successful fetch call has a null target, two or more successful calls share a target containing `<redacted-` (they may be different pages), or a fetch call with the result `unknown` has a target that is not already counted.
+
+What a shell step read is never recorded (`reads_recorded` is false), so any shell step that ran and could have read a file leaves that answer unknown, even when `fully_known` is true: that field covers what a step changed. Pages fetched by a shell command are not seen at all.
+
+A search over a whole folder never gives a pass, because the trace does not show whether the file was among those searched. A search whose target is redacted, or that names the folder by an absolute path, is not recognised and can still end in a miss.
+
+### Steps of a task's hops
+
+```sql
+SELECT e.hop, e.event_id,
+       json_extract(s.value, '$.n') AS n,
+       json_extract(s.value, '$.tool') AS tool,
+       json_extract(s.value, '$.target') AS target,
+       json_extract(s.value, '$.result') AS result,
+       json_extract(s.value, '$.sidechain') AS sidechain,
+       json_extract(s.value, '$.fully_known') AS fully_known,
+       json_extract(s.value, '$.reads_recorded') AS reads_recorded
+FROM events e, json_each(e.data, '$.steps') AS s
+WHERE e.task_id = ? AND e.event = 'hop_steps'
+ORDER BY e.hop, n
+```
+
+`sidechain`, `fully_known` and `reads_recorded` are 0 or 1.
+
+### Recorded checks of a task's hops
+
+```sql
+SELECT e.hop, e.event_id,
+       json_extract(c.value, '$.rule') AS rule,
+       json_extract(c.value, '$.result') AS result,
+       json_extract(c.value, '$.reason') AS reason
+FROM events e, json_each(e.data, '$.checks') AS c
+WHERE e.task_id = ? AND e.event = 'hop_result'
+ORDER BY e.hop, e.line, c.key
+```
+
+A schema 0.1 task has no rows in either query. Neither query shows whether a hop has unseen steps; for that, read `$.incomplete_reasons` of its `hop_steps` event.
+
 ## Looking up an event
 
 **One event by id:**
@@ -264,7 +332,7 @@ WHERE task_id = ? AND event = 'orchestrator_run'
 ORDER BY line
 ```
 
-`complete` is the text `'true'` or `'false'`. An incomplete step list is not scored; its `incomplete_reasons` say why.
+`complete` is the text `'true'` or `'false'`. An incomplete step list is not scored; its `incomplete_reasons` say why. The rule checks are the one exception: they score each rule of a hop separately, and give unknown only where a step that is not known could change the answer.
 
 **Everything in one hop** (the brief, run, step list (schema 0.2), result and any hop-level gates):
 

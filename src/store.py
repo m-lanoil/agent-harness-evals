@@ -106,11 +106,22 @@ REPORT_QUERIES = {
         "SELECT task_id, hop, worker FROM hop_workers "
         "WHERE hop IS NOT NULL AND (? IS NULL OR task_id = ?) ORDER BY task_id, hop, worker"
     ),
+    "hop_events": (
+        "SELECT task_id, line, event_id, schema_version, event, hop, data FROM events "
+        "WHERE event IN ('brief', 'hop_steps', 'hop_result') "
+        "AND (? IS NULL OR task_id = ?) ORDER BY task_id, line"
+    ),
+    "order": (
+        "SELECT task_id, line, event_id, event, hop, fidelity FROM events "
+        "WHERE ? IS NULL OR task_id = ? ORDER BY task_id, line"
+    ),
 }
 
 # The report's figures recomputed in SQL, for docs/QUERYING.md. The task_* queries take one
 # parameter, a task_id; the worker_* queries cover every task. The report itself does its
 # arithmetic in src/report.py; tests/test_report.py checks that these agree with it.
+# task_steps and task_recorded_checks give the input of the rule checks, not their results:
+# those are computed in src/rule_checks.py.
 # Schema 0.1 claims_fixed and the three schema 0.2 counts that replace it are separate
 # columns: no query adds one kind to the other. A *_events column counts the events that
 # carry the field at all (json_type is NULL only when the field is absent).
@@ -232,6 +243,26 @@ JOIN hop_workers w ON w.task_id = e.task_id AND w.hop = e.hop
 WHERE e.event = 'gate'
 GROUP BY w.worker, json_extract(e.data, '$.decision')
 ORDER BY w.worker, json_extract(e.data, '$.decision')""",
+    "task_steps": """
+SELECT e.hop, e.event_id,
+       json_extract(s.value, '$.n') AS n,
+       json_extract(s.value, '$.tool') AS tool,
+       json_extract(s.value, '$.target') AS target,
+       json_extract(s.value, '$.result') AS result,
+       json_extract(s.value, '$.sidechain') AS sidechain,
+       json_extract(s.value, '$.fully_known') AS fully_known,
+       json_extract(s.value, '$.reads_recorded') AS reads_recorded
+FROM events e, json_each(e.data, '$.steps') AS s
+WHERE e.task_id = ? AND e.event = 'hop_steps'
+ORDER BY e.hop, n""",
+    "task_recorded_checks": """
+SELECT e.hop, e.event_id,
+       json_extract(c.value, '$.rule') AS rule,
+       json_extract(c.value, '$.result') AS result,
+       json_extract(c.value, '$.reason') AS reason
+FROM events e, json_each(e.data, '$.checks') AS c
+WHERE e.task_id = ? AND e.event = 'hop_result'
+ORDER BY e.hop, e.line, c.key""",
 }
 
 
@@ -434,18 +465,22 @@ class Store:
         return [dict(zip(row.keys(), row)) for row in self._con.execute(sql, parameters)]
 
     def report_inputs(self, task_id=None):
-        """The rows the eval report is computed from, as {"tasks", "events", "workers"}.
+        """The rows the eval report is computed from, as {"tasks", "events", "workers",
+        "hop_events", "order"}.
 
         Each is a list of dicts from REPORT_QUERIES, limited to task_id when it is given.
-        Each event's "data" is parsed from JSON."""
+        The "data" of "events" and "hop_events" is parsed from JSON; "order" has none."""
         parameters = (task_id, task_id)
         events = self.query(REPORT_QUERIES["events"], parameters)
-        for row in events:
+        hop_events = self.query(REPORT_QUERIES["hop_events"], parameters)
+        for row in events + hop_events:
             row["data"] = json.loads(row["data"])
         return {
             "tasks": self.query(REPORT_QUERIES["tasks"], parameters),
             "events": events,
             "workers": self.query(REPORT_QUERIES["workers"], parameters),
+            "hop_events": hop_events,
+            "order": self.query(REPORT_QUERIES["order"], parameters),
         }
 
     def counts(self):
