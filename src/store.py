@@ -117,6 +117,17 @@ REPORT_QUERIES = {
     ),
 }
 
+# The rows the eval results are computed from (src/results.py), for every task in the store.
+RESULTS_QUERIES = {
+    "bundles": "SELECT task_id, schema_version FROM bundles ORDER BY task_id",
+    "events": (
+        "SELECT task_id, line, event_id, event, hop, ts, harness_commit, harness_dirty, "
+        "schema_version, data FROM events "
+        "WHERE event IN ('brief', 'hop_run', 'hop_steps', 'hop_result', 'orchestrator_run', "
+        "'gate', 'correction', 'outcome') ORDER BY task_id, line"
+    ),
+}
+
 # The report's figures recomputed in SQL, for docs/QUERYING.md. The task_* queries take one
 # parameter, a task_id; the worker_* queries cover every task. The report itself does its
 # arithmetic in src/report.py; tests/test_report.py checks that these agree with it.
@@ -482,6 +493,14 @@ class Store:
             "hop_events": hop_events,
             "order": self.query(REPORT_QUERIES["order"], parameters),
         }
+
+    def results_inputs(self):
+        """The rows the eval results are computed from, as {"bundles", "events"}: lists of
+        dicts from RESULTS_QUERIES. The "data" of "events" is parsed from JSON."""
+        events = self.query(RESULTS_QUERIES["events"])
+        for row in events:
+            row["data"] = json.loads(row["data"])
+        return {"bundles": self.query(RESULTS_QUERIES["bundles"]), "events": events}
 
     def counts(self):
         """{table: row count} for every table."""

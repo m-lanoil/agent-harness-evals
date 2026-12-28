@@ -2,6 +2,7 @@
 directory that holds one folder per bundle (the exporter's export/ directory)."""
 import json
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -157,3 +158,28 @@ def test_store_holds_bundles_of_both_versions(tmp_path):
         stored = {row["task_id"] for row in opened.query("SELECT task_id FROM bundles")}
     expected = {KNOWN[task_id].get("schema_version", "0.1") for task_id in KNOWN if task_id in stored}
     assert expected <= versions
+
+
+def test_exchange_gives_the_figures_of_the_report(ex):
+    folders = bundle_dirs()
+    for folder in folders:
+        shutil.copytree(folder, ex.traces / folder.name / "1")
+    assert ex.run() == 0
+    tasks = ex.tasks()
+    assert set(tasks) == {folder.name for folder in folders}
+    with store.Store(ex.db) as opened:
+        inputs = opened.report_inputs()
+    checked = {(h["task_id"], h["hop"]): h["results"] for h in report.check_hops(inputs["hop_events"])}
+    for shown in report.build(inputs)["tasks"]:
+        task_id = shown["task_id"]
+        task, cost = tasks[task_id], shown["run_totals"]["metrics"]["cost_usd"]
+        assert {key: task["worker_cost_usd"][key] for key in cost} == cost, task_id
+        assert {d: gates["event_ids"] for d, gates in task["gates"]["by_decision"].items()} == (
+            shown["gates"]["by_decision"]), task_id
+        assert {field: {key: total[key] for key in ("value", "known", "null")}
+                for field, total in task["fix_counts"].items()} == shown["fixed"], task_id
+        for hop in task["hops"]:
+            if hop["rules"]:
+                expected = checked[(task_id, hop["hop"])]
+                assert {key: (rule["result"], rule["steps"]) for key, rule in hop["rules"].items()} == {
+                    key: (rule["result"], rule["steps"]) for key, rule in expected.items()}, task_id

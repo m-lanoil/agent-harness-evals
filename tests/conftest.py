@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+import cli
+
 REPO = Path(__file__).resolve().parent.parent
 FIXTURES = REPO / "contracts" / "fixtures"
 TASK_ID = "example-task"
@@ -156,3 +158,39 @@ def make_bundle_v0_2(make_bundle):
         changes = {"schema_version": "0.2", **(manifest_changes or {})}
         return make_bundle(events, name, parent, manifest_changes=changes, **options)
     return make
+
+
+class Exchange:
+    """A temporary exchange folder, with a store file beside it."""
+
+    def __init__(self, root):
+        self.root = root / "exchange"
+        self.traces = self.root / "traces"
+        self.traces.mkdir(parents=True)
+        self.results = self.root / "results"
+        self.file = self.results / "eval_results.json"
+        self.db = root / "store" / "s.sqlite"
+
+    def deliver(self, task_id, number, events, manifest=None, **options):
+        changes = {"schema_version": events[0]["schema_version"], **(manifest or {})}
+        return write_bundle(self.traces / task_id / str(number), events,
+                            manifest_changes=changes, **options)
+
+    def run(self):
+        return cli.main(["exchange", "--dir", str(self.root), "--db", str(self.db)])
+
+    def read(self):
+        return json.loads(self.file.read_text(encoding="utf-8"))
+
+    def tasks(self):
+        return {task["task_id"]: task for task in self.read()["tasks"]}
+
+    def coverage(self):
+        return {entry["task_id"]: entry for entry in self.read()["coverage"]}
+
+
+@pytest.fixture
+def ex(tmp_path, monkeypatch):
+    """An empty Exchange, with HARNESS_EXCHANGE_DIR not set."""
+    monkeypatch.delenv("HARNESS_EXCHANGE_DIR", raising=False)
+    return Exchange(tmp_path)
