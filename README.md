@@ -2,7 +2,7 @@
 
 Evals for an AI agent harness, computed from traces of real work.
 
-[claude-agents-harness](https://github.com/m-lanoil/claude-agents-harness) is a Claude Code harness in which an orchestrator routes tasks to specialised worker agents. Each finished task can be exported as a trace bundle: what was asked, what each worker did step by step, what it cost, what the owner approved, and what had to be corrected. This repo checks those bundles, loads them into SQLite and reports what they show. The aim is to change the harness based on evidence.
+[claude-agents-harness](https://github.com/m-lanoil/claude-agents-harness) is a Claude Code harness in which an orchestrator routes tasks to specialised worker agents. Each finished task can be exported as a trace bundle: what was asked, what each worker did step by step, what it cost, what the owner approved, and what had to be corrected. The trace export is not in the public version of the harness yet. This repo checks those bundles, loads them into SQLite and reports what they show. The aim is to change the harness based on evidence.
 
 ```mermaid
 flowchart LR
@@ -14,6 +14,8 @@ flowchart LR
     S --> J[Results file, JSON]
     J -->|read by scripts| H
 ```
+
+So far the results fill the harness's track record; using them to trigger rule changes is the next step.
 
 ## What the report answers
 
@@ -61,7 +63,7 @@ HARNESS_EVALS_BUNDLES_DIR=<export dir> uv run python -m pytest tests/test_real_b
 
 ## Repo map
 
-- `contracts/`: the trace contract as JSON Schema, versions 0.1, 0.2 and 0.3, with valid and invalid fixtures. `results.v0.1.schema.json` is the format of the results file, a draft for now, with its fixtures in `fixtures/results/`, and `EXCHANGE.md` the rules of the exchange folder. This is the main copy; the harness pins a copy of each version.
+- `contracts/`: the trace contract as JSON Schema, versions 0.1, 0.2 and 0.3, with valid and invalid fixtures. `results.v0.1.schema.json` is the format of the results file, with its fixtures in `fixtures/results/`, and `EXCHANGE.md` the rules of the exchange folder. This is the main copy; the harness pins a copy of each version.
 - `src/`: plain modules, no package. `bundle.py` holds the checks, `store.py` all database access, `rule_checks.py` the harness rules checked per hop, `report.py` the eval report, `results.py` the figures of the results file, `exchange.py` the exchange folder, `versions.py` the schema versions, `cli.py` the commands.
 - `docs/BUNDLE_CHECKS.md`: what `validate` checks and which manifest fields it relies on.
 - `docs/STORE_SCHEMA.md`: the store's tables and example queries.
