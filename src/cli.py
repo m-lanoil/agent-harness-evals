@@ -211,8 +211,8 @@ def git_state():
 
 
 def check_delivery(delivery):
-    """The BundleCheck of a delivery. One that cannot be read, or that holds a number the
-    results file cannot, gets an error, so that it does not stop the other tasks."""
+    """The BundleCheck of a delivery. One that cannot be read, or that holds a number or a step
+    list the results file cannot, gets an error, so that it does not stop the other tasks."""
     try:
         check = bundle.check_bundle(delivery.path)
     except OSError as exc:
@@ -221,6 +221,8 @@ def check_delivery(delivery):
         return check
     for line, name, field in results.not_finite(check.events):
         check.error(f"{bundle.EVENTS} line {line}: {field} of {name} is not a finite number")
+    for line, name, field, fault in results.step_list_faults(check.events):
+        check.error(f"{bundle.EVENTS} line {line}: {field} of {name} {fault}")
     return check
 
 

@@ -131,6 +131,14 @@
           "cost_usd": 0.75,
           "peak_context_pct": 4.7,
           "compacted": null,
+          "subagent_turns": 3,
+          "step_list": {
+            "complete": true,
+            "incomplete_reasons": [],
+            "step_count": 3,
+            "not_fully_known_count": 0,
+            "unknown_reasons": {}
+          },
           "rules": {
             "staleness_log": {
               "result": "miss",
@@ -182,7 +190,21 @@
           "time": "2026-12-01T10:00:00.000000Z",
           "cost_usd": 0.4,
           "peak_context_pct": 1.27,
-          "compacted": null
+          "compacted": null,
+          "subagent_turns": null,
+          "step_list": {
+            "complete": false,
+            "incomplete_reasons": [
+              "missing_transcript",
+              "step_not_fully_known"
+            ],
+            "step_count": 9,
+            "not_fully_known_count": 2,
+            "unknown_reasons": {
+              "left_process": 1,
+              "no_record": 2
+            }
+          }
         }
       ]
     }

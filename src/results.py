@@ -1,11 +1,14 @@
 """The eval results for the harness, as one JSON-ready dict in the results format.
 
-The format is the results schema in contracts/. The figures are computed by the report's own
-functions, so the two cannot disagree. As in the report, a null is unknown, not zero, and
-every figure keeps the event_ids it came from. No free text typed into the trace is copied,
-except the path and heading that name the instruction behind a correction.
+The format is the results schema in contracts/. The figures that the report also shows are
+computed by its own functions, so the two cannot disagree. As in the report, a null is
+unknown, not zero, and every figure keeps the event_ids it came from. No free text typed into
+the trace is copied, with two exceptions: the path and heading that name the instruction behind
+a correction, and the reason codes of a step list, which step_list_faults keeps to short codes.
 """
 import math
+import re
+from collections import Counter
 
 import report
 from versions import RESULTS_SCHEMA_FILES, RESULTS_VERSION, validator_for
@@ -16,6 +19,8 @@ HOP_EVENTS = ("brief", "hop_run", "hop_steps", "hop_result")
 RUN_EVENTS = ("hop_run", "orchestrator_run")
 # The numbers copied from a run that need not be whole, so the trace schema lets NaN through.
 RUN_NUMBERS = ("cost_usd", "peak_context_pct")
+# The same rule as reason_code in the results schema. Use fullmatch: $ allows a final line break.
+REASON_CODE = re.compile(r"[a-z0-9_]+")
 
 
 class InvalidResults(ValueError):
@@ -54,6 +59,38 @@ def not_finite(rows):
             for line, event in rows if event["event"] in RUN_EVENTS
             for field in RUN_NUMBERS
             if isinstance(event["data"][field], float) and not math.isfinite(event["data"][field])]
+
+
+def recorded_step_list(event):
+    """The step list that a hop_steps or orchestrator_run event holds; None for other events."""
+    if event["event"] == "hop_steps":
+        return event["data"]
+    if event["event"] == "orchestrator_run":
+        return event["data"]["step_list"]
+    return None
+
+
+def step_list_faults(rows):
+    """[(line, event name, field, fault)] of every step list that the results cannot copy.
+
+    rows is [(line, event)]. The trace schema allows any text as a reason, and does not compare
+    not_fully_known_count with the steps. The fault never quotes the reason, which may be typed text."""
+    faults = []
+    for line, event in rows:
+        step_list = recorded_step_list(event)
+        if step_list is None:
+            continue
+        reasons = {
+            "incomplete_reasons": step_list["incomplete_reasons"],
+            "unknown_reasons": [reason for step in step_list["steps"] for reason in step["unknown_reasons"]],
+        }
+        for field, found in reasons.items():
+            if not all(REASON_CODE.fullmatch(reason) for reason in found):
+                faults.append((line, event["event"], field, "holds a reason that is not a short code"))
+        if step_list["not_fully_known_count"] != sum(not step["fully_known"] for step in step_list["steps"]):
+            faults.append((line, event["event"], "not_fully_known_count",
+                           "is not the number of steps that are not fully known"))
+    return faults
 
 
 def ids(events):
@@ -113,6 +150,22 @@ def rule_results(checked):
             for key, found in checked["results"].items()}
 
 
+def step_list_summary(step_list):
+    """How much of a recorded step list is not fully known, or None if there is no list.
+
+    unknown_reasons counts steps: one that names a reason twice counts once for it."""
+    if step_list is None:
+        return None
+    steps_with = Counter(reason for step in step_list["steps"] for reason in set(step["unknown_reasons"]))
+    return {
+        "complete": step_list["complete"],
+        "incomplete_reasons": step_list["incomplete_reasons"],
+        "step_count": step_list["step_count"],
+        "not_fully_known_count": step_list["not_fully_known_count"],
+        "unknown_reasons": dict(sorted(steps_with.items())),
+    }
+
+
 def hop_entry(hop, found, checked):
     """One hop. found is {event name: event}; checked is its report.check_hops entry, or None."""
     brief = found.get("brief") if hop is not None else None
@@ -126,6 +179,8 @@ def hop_entry(hop, found, checked):
         "cost_usd": run["data"]["cost_usd"] if run else None,
         "peak_context_pct": run["data"]["peak_context_pct"] if run else None,
         "compacted": run["data"]["compacted"] if run else None,
+        "subagent_turns": run["data"]["subagent_turns"] if run else None,
+        "step_list": step_list_summary(found["hop_steps"]["data"] if "hop_steps" in found else None),
         "rules": rule_results(checked) if checked else None,
         "events": {name: found[name]["event_id"] if name in found else None for name in HOP_EVENTS},
     }
@@ -154,6 +209,8 @@ def orchestrator_session(event):
         "cost_usd": data["cost_usd"],
         "peak_context_pct": data["peak_context_pct"],
         "compacted": data["compacted"],
+        "subagent_turns": data["subagent_turns"],
+        "step_list": step_list_summary(data["step_list"]),
     }
 
 
