@@ -75,4 +75,4 @@ Each has its own version, and the main copy of both is in harness-evals. The har
 | Trace contract | the harness | `schema_version`, 0.1, 0.2 or 0.3 | `contracts/trace.v0.1.schema.json`, `contracts/trace.v0.2.schema.json`, `contracts/trace.v0.3.schema.json` |
 | Results | harness-evals | `results_version`, 0.1 | `contracts/results.v0.1.schema.json` |
 
-**Results 0.1 is a draft.** It may change without a new version until the harness first reads it. After that, a change needs a new version.
+**Results 0.1 is frozen.** The harness has read it since 2026-12-29, so a change needs a new version.

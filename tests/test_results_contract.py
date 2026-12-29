@@ -91,7 +91,7 @@ def test_exchange_rules():
     for words in ("traces/", "results/", "eval_results.json", "The harness writes only under `traces/`",
                   "harness-evals writes only under `results/`", "hidden name", "rename", "whole number from 1",
                   "no leading zero", "highest number counts", "never changes", "replaced as a whole",
-                  "schema_version", "results_version", "draft", "Null is unknown", "`known`", "six decimals"):
+                  "schema_version", "results_version", "frozen", "Null is unknown", "`known`", "six decimals"):
         assert words in text, words
     assert re.search(r"(never|not)[^.]*(older|earlier)|(older|earlier)[^.]*(never|not)", text)
     assert "~" not in text
