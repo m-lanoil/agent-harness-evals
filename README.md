@@ -74,6 +74,10 @@ HARNESS_EVALS_BUNDLES_DIR=<export dir> uv run python -m pytest tests/test_real_b
 
 The five-phase pipeline was contributed to the harness by Bao Nguyen ([@BaoTNguyen](https://github.com/BaoTNguyen)).
 
+## Licence
+
+MIT, see [LICENSE](LICENSE).
+
 ## Author
 
 Built by Magnus Lanoil · [Personal Website](https://m-lanoil.github.io/)
