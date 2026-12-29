@@ -32,7 +32,11 @@ One line per finding, prefixed with the bundle's folder name (for `exchange`, `<
 
 Schema failures name the line, the field path and the failed keyword, never the value.
 
-`exchange` also refuses a sound bundle whose manifest's `task_id` is not the name of its task folder, or in which `cost_usd` or `peak_context_pct` of a `hop_run` or `orchestrator_run` is NaN or Infinity. The other commands accept such numbers. `contracts/EXCHANGE.md` says which deliveries it checks.
+`exchange` also refuses a sound bundle whose manifest's `task_id` is not the name of its task folder, or in which `cost_usd` or `peak_context_pct` of a `hop_run` or `orchestrator_run` is NaN or Infinity. It refuses two faults in a step list as well (the data of a `hop_steps`, or the `step_list` of an `orchestrator_run`), because the results file copies from it:
+- a reason in `incomplete_reasons` or in a step's `unknown_reasons` that is not a short code: one or more of `a-z`, `0-9` and `_`, and nothing else;
+- a `not_fully_known_count` that is not the number of steps with `fully_known` false.
+
+The error names the line, the field and the event, never the reason itself. The trace contract allows all of these, so the other commands accept them. `contracts/EXCHANGE.md` says which deliveries `exchange` checks.
 
 ## Manifest fields relied on
 

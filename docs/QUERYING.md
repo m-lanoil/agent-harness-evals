@@ -323,7 +323,7 @@ A schema 0.1 task has no rows in either query. Neither query shows whether a hop
 
 `exchange` writes `results/eval_results.json` for the harness (`contracts/EXCHANGE.md`). It also leaves the store it computed the file from, at `--db`, so any `event_id` in the file can be looked up there with the queries under "Looking up an event". A later `rebuild`, `ingest` or `exchange` can change that store: compare `bundles.manifest_sha256` with the task's `manifest_sha256` in `coverage` to be sure it is the same bundle.
 
-The figures come from the same functions as the report's, so the queries above give them too:
+The figures that the report shows too come from the same functions, so the queries above give them. The report does not show orchestrator sessions, subagent turns or how much of a step list is known; their queries are under "Looking up an event":
 
 | In the results | Query |
 |---|---|
@@ -334,9 +334,12 @@ The figures come from the same functions as the report's, so the queries above g
 | `fix_counts` | `task_correction_totals`: `known` is `<field>_known`; `null` is `<field>_events` less the known |
 | `date` | `task_outcomes`: the last row |
 | `orchestrator_cost_usd`, `orchestrator_sessions` | `orchestrator_runs_of_task` (below): add up `cost_usd`. The report does not show these. |
+| `subagent_turns` of a hop or an orchestrator session | `subagent_turns_of_task` (below): the row of its `hop_run` or `orchestrator_run`. The report does not show it. |
+| `step_list` of a hop or an orchestrator session | `step_lists_of_task` (below): the row of its `hop_steps` or `orchestrator_run`. The report does not show it. |
+| `unknown_reasons` in a `step_list` | `unknown_reasons_of_task` (below): `steps` per `reason`; empty if the list has no row. The report does not show it. |
 | a hop's `rules` | not in SQL: the rule checks above |
 
-Costs are not rounded in the file. A hop's `time`, `harness_commit` and `harness_dirty` are the `ts` and header values of its `brief` event; the file writes every time with six decimals.
+A hop without a `hop_run` or a `hop_steps` event has no row in the matching query, and null in the file. Costs are not rounded in the file. A hop's `time`, `harness_commit` and `harness_dirty` are the `ts` and header values of its `brief` event; the file writes every time with six decimals.
 
 ## Looking up an event
 
@@ -367,6 +370,49 @@ ORDER BY line
 ```
 
 `complete` is the text `'true'` or `'false'`. An incomplete step list is not scored; its `incomplete_reasons` say why. The rule checks are the one exception: they score each rule of a hop separately, and give unknown only where a step that is not known could change the answer.
+
+**Subagent turns of a task** (parameter: task_id; `EXAMPLE_QUERIES["subagent_turns_of_task"]`):
+
+```sql
+SELECT line, event_id, event, hop,
+       json_extract(data, '$.subagent_turns') AS subagent_turns
+FROM events
+WHERE task_id = ? AND event IN ('hop_run', 'orchestrator_run')
+ORDER BY line
+```
+
+One row per hop run and orchestrator session. NULL means not known; 0 is a recorded count.
+
+**Step lists of a task** (from schema 0.2; parameter: task_id; `EXAMPLE_QUERIES["step_lists_of_task"]`):
+
+```sql
+SELECT line, event_id, event, hop,
+       json_type(step_list, '$.complete') AS complete,
+       json_extract(step_list, '$.incomplete_reasons') AS incomplete_reasons,
+       json_extract(step_list, '$.step_count') AS step_count,
+       json_extract(step_list, '$.not_fully_known_count') AS not_fully_known_count
+FROM (SELECT line, event_id, event, hop,
+             CASE event WHEN 'hop_steps' THEN data ELSE json_extract(data, '$.step_list') END AS step_list
+      FROM events
+      WHERE task_id = ? AND event IN ('hop_steps', 'orchestrator_run'))
+ORDER BY line
+```
+
+One row per `hop_steps` event and orchestrator session, with the values as recorded. `complete` is `'true'` or `'false'`, and `incomplete_reasons` is JSON text. A list can be incomplete with a `not_fully_known_count` of 0, because steps may be missing from it.
+
+**Why steps are not fully known** (from schema 0.2; parameter: task_id; `EXAMPLE_QUERIES["unknown_reasons_of_task"]`):
+
+```sql
+SELECT e.line, e.event_id, e.event, e.hop, r.value AS reason, count(DISTINCT s.key) AS steps
+FROM events e,
+     json_each(e.data, CASE e.event WHEN 'hop_steps' THEN '$.steps' ELSE '$.step_list.steps' END) AS s,
+     json_each(s.value, '$.unknown_reasons') AS r
+WHERE e.task_id = ? AND e.event IN ('hop_steps', 'orchestrator_run')
+GROUP BY e.event_id, r.value
+ORDER BY e.line, r.value
+```
+
+One row per step list and reason. `steps` counts the steps that carry the reason. A step can carry several reasons, so the rows of one list can add up to more than its `not_fully_known_count`. A list with no such step has no row.
 
 **Everything in one hop** (the brief, run, step list (from schema 0.2), result and any hop-level gates):
 

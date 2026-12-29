@@ -32,7 +32,11 @@ Each side is told where the folder is by a setting. In harness-evals that is `--
 
 **The highest number counts.** Older deliveries stay as history and are not read. A delivery never changes once it has its number; a corrected bundle is a new number.
 
-**A refused delivery.** The highest delivery is refused if it fails the bundle checks (`docs/BUNDLE_CHECKS.md`), if its manifest names another task, if a cost or context percentage in it is NaN or Infinity, which JSON does not allow, or if it repeats an `event_id` of another task with different content. A numbered folder without a manifest is refused too. The task is then listed as refused, with the reason, and gets no figures. **An older delivery is never used in its place.**
+**A refused delivery.** The highest delivery is refused if it fails the bundle checks (`docs/BUNDLE_CHECKS.md`), if its manifest names another task, if a cost or context percentage in it is NaN or Infinity, which JSON does not allow, if a step list in it cannot be copied (below), or if it repeats an `event_id` of another task with different content. A numbered folder without a manifest is refused too. The task is then listed as refused, with the reason, and gets no figures. **An older delivery is never used in its place.**
+
+A step list cannot be copied in two cases. The trace contract allows both, so only `exchange` refuses them:
+- A reason in `incomplete_reasons` or `unknown_reasons` is not a short code, which is one or more of `a-z`, `0-9` and `_`, and nothing else. This keeps typed text out of the results. The refusal names the line, the field and the event, not the reason.
+- `not_fully_known_count` is not the number of steps with `fully_known` false.
 
 ## Results
 
@@ -40,7 +44,7 @@ Each side is told where the folder is by a setting. In harness-evals that is `--
 
 `coverage` lists every task that has a delivery: the delivery used, the sha256 of its `manifest.json`, and whether it was evaluated or refused. `tasks` holds only the evaluated ones.
 
-The results are facts. They hold no thresholds and no advice: the harness decides what they mean. They also leave out the free text typed into the trace, such as gate notes, what was wrong, the `cause` of a correction or the text fields of an `outcome`. The harness has that text and can join it by `task_id` and `event_id`. The one exception is the `path` and `heading` of a correction's `instruction`: they are references to a rule file, and the harness matches corrections on them.
+The results are facts. They hold no thresholds and no advice: the harness decides what they mean. They also leave out the free text typed into the trace, such as gate notes, what was wrong, the `cause` of a correction or the text fields of an `outcome`. The harness has that text and can join it by `task_id` and `event_id`. There are two exceptions. The `path` and `heading` of a correction's `instruction` are references to a rule file, and the harness matches corrections on them. The reason codes in a `step_list` are short codes that the harness's scripts write, not typed text.
 
 ### How to read them
 
@@ -56,6 +60,10 @@ The results are facts. They hold no thresholds and no advice: the harness decide
 - **`date`** is the date written in the task's last `outcome`, not taken from a UTC time, which can fall on the next day.
 - **A rule's `result`** is `pass`, `miss`, `unknown` or `not_applicable`. Unknown means that the trace cannot settle it, and is never a miss. The definitions are in `docs/QUERYING.md`. `steps` are step numbers in the hop's `hop_steps` event.
 - **`rules` is null** for a hop without a brief or without a number, which is not checked.
+- **`subagent_turns`** of a hop is that of its `hop_run`, and of an orchestrator session that of its `orchestrator_run`. Null means not known, or a hop without a `hop_run`. 0 is a recorded count.
+- **`step_list`** says how much of a hop's `hop_steps`, or of the step list of an orchestrator session, is not fully known. It is null if there is no list, as for every trace of schema 0.1. `complete`, `incomplete_reasons`, `step_count` and `not_fully_known_count` are as recorded.
+- **An incomplete list can have a `not_fully_known_count` of 0.** Steps may be missing from the list, for example because a transcript is missing, and missing steps are not counted. Read `complete` as well as the counts.
+- **`unknown_reasons`** gives, for each reason code, the number of steps that carry it, and is empty exactly when `not_fully_known_count` is 0. One step can carry several reasons, so the numbers can add up to more than `not_fully_known_count`. The codes are not a fixed list.
 - **`harness_evals_commit`** says which version of the checks made the file, with the same caution about `harness_evals_dirty`.
 
 ## The two formats

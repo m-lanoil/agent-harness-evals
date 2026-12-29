@@ -90,6 +90,29 @@ EXAMPLE_QUERIES = {
         "json_type(data, '$.step_list.complete') AS complete "
         "FROM events WHERE task_id = ? AND event = 'orchestrator_run' ORDER BY line"
     ),
+    "subagent_turns_of_task": (
+        "SELECT line, event_id, event, hop, "
+        "json_extract(data, '$.subagent_turns') AS subagent_turns "
+        "FROM events WHERE task_id = ? AND event IN ('hop_run', 'orchestrator_run') ORDER BY line"
+    ),
+    "step_lists_of_task": (
+        "SELECT line, event_id, event, hop, "
+        "json_type(step_list, '$.complete') AS complete, "
+        "json_extract(step_list, '$.incomplete_reasons') AS incomplete_reasons, "
+        "json_extract(step_list, '$.step_count') AS step_count, "
+        "json_extract(step_list, '$.not_fully_known_count') AS not_fully_known_count "
+        "FROM (SELECT line, event_id, event, hop, "
+        "CASE event WHEN 'hop_steps' THEN data ELSE json_extract(data, '$.step_list') END AS step_list "
+        "FROM events WHERE task_id = ? AND event IN ('hop_steps', 'orchestrator_run')) ORDER BY line"
+    ),
+    "unknown_reasons_of_task": (
+        "SELECT e.line, e.event_id, e.event, e.hop, r.value AS reason, count(DISTINCT s.key) AS steps "
+        "FROM events e, "
+        "json_each(e.data, CASE e.event WHEN 'hop_steps' THEN '$.steps' ELSE '$.step_list.steps' END) AS s, "
+        "json_each(s.value, '$.unknown_reasons') AS r "
+        "WHERE e.task_id = ? AND e.event IN ('hop_steps', 'orchestrator_run') "
+        "GROUP BY e.event_id, r.value ORDER BY e.line, r.value"
+    ),
 }
 
 REPORT_QUERIES = {

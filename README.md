@@ -51,7 +51,7 @@ Exit codes: 0 clean or warnings only, 1 check failures, 2 bad invocation (for `r
 
 `report` writes Markdown to stdout, or to `--out`.
 
-`exchange` works on a folder shared with the harness, given by `--dir` or by the environment variable `HARNESS_EXCHANGE_DIR`. It checks the newest delivery of every task under `traces/`, replaces the store with those bundles as `rebuild` does, and writes the figures and rule results to `results/eval_results.json`. A refused task is listed there with the reason, and the exit code is then 1. `contracts/EXCHANGE.md` has the rules of the folder.
+`exchange` works on a folder shared with the harness, given by `--dir` or by the environment variable `HARNESS_EXCHANGE_DIR`. It checks the newest delivery of every task under `traces/`, replaces the store with those bundles as `rebuild` does, and writes the figures and rule results to `results/eval_results.json`. That file also holds what the report leaves out: the orchestrator sessions, the subagent turns, and how much of each step list is not fully known. A refused task is listed there with the reason, and the exit code is then 1. `contracts/EXCHANGE.md` has the rules of the folder.
 
 Tests against real bundles run only when `HARNESS_EVALS_BUNDLES_DIR` names the directory holding them. Those that compare totals also need `data/known_totals.json`, which is local:
 

@@ -124,6 +124,8 @@
           "cost_usd": 0.75,
           "peak_context_pct": 4.2,
           "compacted": null,
+          "subagent_turns": 0,
+          "step_list": null,
           "rules": {
             "staleness_log": {
               "result": "not_applicable",
@@ -275,6 +277,14 @@
           "cost_usd": 0.75,
           "peak_context_pct": 4.7,
           "compacted": null,
+          "subagent_turns": 7,
+          "step_list": {
+            "complete": true,
+            "incomplete_reasons": [],
+            "step_count": 4,
+            "not_fully_known_count": 0,
+            "unknown_reasons": {}
+          },
           "rules": {
             "staleness_log": {
               "result": "pass",
@@ -327,6 +337,19 @@
           "cost_usd": 0.75,
           "peak_context_pct": 4.7,
           "compacted": null,
+          "subagent_turns": 0,
+          "step_list": {
+            "complete": false,
+            "incomplete_reasons": [
+              "step_not_fully_known"
+            ],
+            "step_count": 2,
+            "not_fully_known_count": 1,
+            "unknown_reasons": {
+              "no_record": 1,
+              "overlapping": 1
+            }
+          },
           "rules": {
             "staleness_log": {
               "result": "unknown",
@@ -376,6 +399,8 @@
           "cost_usd": null,
           "peak_context_pct": null,
           "compacted": null,
+          "subagent_turns": null,
+          "step_list": null,
           "rules": null,
           "events": {
             "brief": null,
@@ -393,6 +418,8 @@
           "cost_usd": 0.5,
           "peak_context_pct": 4.7,
           "compacted": null,
+          "subagent_turns": 0,
+          "step_list": null,
           "rules": null,
           "events": {
             "brief": null,
@@ -408,7 +435,17 @@
           "time": "2026-01-02T03:13:05.000000Z",
           "cost_usd": 1.25,
           "peak_context_pct": 1.27,
-          "compacted": true
+          "compacted": true,
+          "subagent_turns": 0,
+          "step_list": {
+            "complete": false,
+            "incomplete_reasons": [
+              "missing_transcript"
+            ],
+            "step_count": 6,
+            "not_fully_known_count": 0,
+            "unknown_reasons": {}
+          }
         }
       ]
     }
