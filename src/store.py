@@ -130,7 +130,7 @@ REPORT_QUERIES = {
         "WHERE hop IS NOT NULL AND (? IS NULL OR task_id = ?) ORDER BY task_id, hop, worker"
     ),
     "hop_events": (
-        "SELECT task_id, line, event_id, schema_version, event, hop, data FROM events "
+        "SELECT task_id, line, event_id, schema_version, ts, event, hop, data FROM events "
         "WHERE event IN ('brief', 'hop_steps', 'hop_result') "
         "AND (? IS NULL OR task_id = ?) ORDER BY task_id, line"
     ),
