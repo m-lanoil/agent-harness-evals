@@ -2,7 +2,7 @@
 
 Evals for an AI agent harness, computed from traces of real work.
 
-[claude-agents-harness](https://github.com/m-lanoil/claude-agents-harness) is a Claude Code harness in which an orchestrator routes tasks to specialised worker agents. Each finished task can be exported as a trace bundle: what was asked, what each worker did step by step, what it cost, what the owner approved, and what had to be corrected. The trace export is not in the public version of the harness yet. This repo checks those bundles, loads them into SQLite and reports what they show. The aim is to change the harness based on evidence.
+[claude-agents-harness](https://github.com/m-lanoil/claude-agents-harness) is a Claude Code harness in which an orchestrator routes tasks to specialised worker agents. Each finished task can be exported as a trace bundle: what was asked, what each worker did step by step, what it cost, what the owner approved, and what had to be corrected. This repo checks those bundles, loads them into SQLite and reports what they show. The aim is to change the harness based on evidence.
 
 ```mermaid
 flowchart LR
@@ -15,7 +15,7 @@ flowchart LR
     J -->|read by scripts| H
 ```
 
-So far the results fill the harness's track record; using them to trigger rule changes is the next step.
+The results fill the harness's track record. At each task start the harness also reads them to name rules and instructions that need a review; a person decides on every change.
 
 ## What the report answers
 
