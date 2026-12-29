@@ -271,6 +271,8 @@ Terms:
 
 The staleness log, checkpoint and budget rules apply when a fetch call succeeded. When none did, they are unknown if a fetch call has the result `unknown` or there are unseen steps, and otherwise not applicable.
 
+The harness dropped two of the rules on 2026-12-29: the staleness log at 20:20:18 UTC and the fetch checkpoint at 20:29:57 UTC (`DROPPED` in `src/rule_checks.py`). A hop whose brief was recorded at that time or later has the result not applicable for the dropped rule, whatever its steps show. Earlier hops are still checked against it, since it was in force then.
+
 For each rule, the first line that matches decides:
 
 | Rule (key) | Result |

@@ -198,6 +198,7 @@ def check_hops(hop_events):
                 brief["data"]["fetch_budget"],
                 step_list["data"] if step_list else None,
                 hop_result["data"]["checks"] if hop_result else None,
+                brief["ts"],
             )
         else:
             results = {key: rule_checks.outcome(

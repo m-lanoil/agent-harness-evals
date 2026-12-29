@@ -21,7 +21,7 @@ The results fill the harness's track record. At each task start the harness also
 
 - **Cost and effort**, per task and per worker: cost, tokens, turns, tool and MCP calls, duration, peak context.
 - **Human involvement**: approvals, revisions and rejections, corrections, and outcomes.
-- **Rule-following**: whether each hop (one worker run within a task) followed five harness rules, such as staying within its fetch budget. These are scripted checks; no model does the grading.
+- **Rule-following**: whether each hop (one worker run within a task) followed five harness rules, such as staying within its fetch budget. Two of the five were dropped by the harness on 2026-12-29 and are checked only for earlier hops. These are scripted checks; no model does the grading.
 
 Three choices keep the figures honest:
 

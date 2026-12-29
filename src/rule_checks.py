@@ -3,7 +3,10 @@
 The definitions are in docs/QUERYING.md. A result is "pass", "miss", "unknown" or
 "not_applicable". Unknown means the trace cannot settle the answer; it is never a miss.
 Refused steps did not run and are ignored. Subagent steps count with the hop's own.
+A rule the harness has dropped is not applicable to a hop briefed since then.
 """
+from datetime import datetime
+
 RULES = (
     ("staleness_log", "Staleness log consulted"),
     ("fetch_checkpoint", "Fetch checkpoint"),
@@ -11,6 +14,11 @@ RULES = (
     ("source_registration", "Source registration"),
     ("standards_read", "Standards read"),
 )
+# When the harness dropped a rule. Hops briefed earlier are still checked against it.
+DROPPED = {
+    "staleness_log": "2026-12-29T20:20:18Z",
+    "fetch_checkpoint": "2026-12-29T20:29:57Z",
+}
 PASS = "pass"
 MISS = "miss"
 UNKNOWN = "unknown"
@@ -176,7 +184,21 @@ def check_standards_read(ran, unseen):
     return outcome(MISS, f"No step read {STANDARDS}.")
 
 
-def check_hop(fetch_budget, step_list, recorded_checks):
+def without_dropped(results, brief_time):
+    """results, with each rule that was dropped by brief_time as not applicable."""
+    briefed = datetime.fromisoformat(brief_time)
+    return {key: outcome(NOT_APPLICABLE, f"The harness dropped this rule on {DROPPED[key][:10]}.")
+            if key in DROPPED and briefed >= datetime.fromisoformat(DROPPED[key]) else result
+            for key, result in results.items()}
+
+
+def check_hop(fetch_budget, step_list, recorded_checks, brief_time):
+    """The results of check_steps, except for the rules dropped by brief_time, the ts of the
+    hop's brief."""
+    return without_dropped(check_steps(fetch_budget, step_list, recorded_checks), brief_time)
+
+
+def check_steps(fetch_budget, step_list, recorded_checks):
     """{rule key: {"result", "reason", "steps"}} for one hop, in the order of RULES.
 
     fetch_budget is the brief's, or None. step_list is the hop_steps data, or None if the hop

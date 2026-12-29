@@ -12,9 +12,10 @@ from versions import UnknownSchemaVersion, defines_event
 
 FETCH_RULES = ("staleness_log", "fetch_checkpoint", "fetch_budget")
 STEP_RULES = (*FETCH_RULES, "standards_read")
+BEFORE_DROPS = "2026-12-01T00:00:00Z"
 
 
-def check(steps, budget=5, checks=(), unseen=False):
+def check(steps, budget=5, checks=(), unseen=False, brief_time=BEFORE_DROPS):
     data = step_list(steps, unseen)
     event = copy.deepcopy(BY_NAME["hop_steps"])
     event["data"] = data
@@ -23,7 +24,7 @@ def check(steps, budget=5, checks=(), unseen=False):
     result = copy.deepcopy(BY_NAME["hop_result"])
     result["data"]["checks"] = checks or []
     assert event_problems(result) == []
-    found = rule_checks.check_hop(budget, data, checks)
+    found = rule_checks.check_hop(budget, data, checks, brief_time)
     # the shape, on every case
     assert list(found) == [key for key, _ in rule_checks.RULES]
     numbers = {one["n"] for one in data["steps"]}
@@ -328,4 +329,30 @@ def test_folder_search_with_unseen_steps():
 def test_rules_and_their_order():
     assert [key for key, _ in rule_checks.RULES] == [
         "staleness_log", "fetch_checkpoint", "fetch_budget", "source_registration", "standards_read"]
-    assert list(rule_checks.check_hop(5, None, None)) == [key for key, _ in rule_checks.RULES]
+    assert list(rule_checks.check_hop(5, None, None, BEFORE_DROPS)) == [key for key, _ in rule_checks.RULES]
+
+
+@pytest.mark.parametrize("brief_time, dropped", [
+    ("2026-12-29T20:20:17Z", set()),
+    ("2026-12-29T20:20:18Z", {"staleness_log"}),
+    ("2026-12-29T20:20:18.500000Z", {"staleness_log"}),
+    ("2026-12-29T20:29:56.999999999+00:00", {"staleness_log"}),
+    ("2026-12-29T20:29:57Z", {"staleness_log", "fetch_checkpoint"}),
+])
+def test_a_dropped_rule_is_not_applicable_from_then_on(brief_time, dropped):
+    steps = [fetch()] * 4
+    before, found = check(steps), check(steps, brief_time=brief_time)
+    assert (before["staleness_log"]["result"], before["fetch_checkpoint"]["result"]) == ("miss", "miss")
+    for key, one in found.items():
+        if key in dropped:
+            assert one == {"result": "not_applicable", "steps": [],
+                           "reason": "The harness dropped this rule on 2026-12-29."}
+        else:
+            assert one == before[key]
+
+
+def test_a_dropped_rule_is_not_applicable_without_a_step_list():
+    found = rule_checks.check_hop(5, None, None, "2027-01-01T00:00:00Z")
+    assert {key: one["result"] for key, one in found.items()} == {
+        "staleness_log": "not_applicable", "fetch_checkpoint": "not_applicable", "fetch_budget": "unknown",
+        "source_registration": "unknown", "standards_read": "unknown"}
