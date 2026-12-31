@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-# harness-evals
+# agent-harness-evals
 
 Reads the trace export bundles of an agent harness, checks them against the trace contract, and loads them into an SQLite store for harness evals. See `README.md` for an overview and `pipeline/PIPELINE.md` for the feature pipeline.
 
