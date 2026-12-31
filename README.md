@@ -1,4 +1,4 @@
-# harness-evals
+# agent-harness-evals
 
 Evals for an AI agent harness, computed from traces of real work.
 
